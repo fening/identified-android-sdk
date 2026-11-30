@@ -1,5 +1,7 @@
 package cc.identified.sdk.capture
 
+import cc.identified.sdk.core.CapturedPhoto
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -24,7 +26,7 @@ class CaptureOverrideTest {
     fun explicitHookRequiresTapAndUsesRequestedKind() {
         var requested: CaptureKind? = null
         val fixture = mapOf("image" to byteArrayOf(1, 2, 3))
-        var result: Map<String, ByteArray>? = null
+        var result: Map<String, CapturedPhoto>? = null
         CaptureOverrides.frames = { kind ->
             requested = kind
             fixture
@@ -47,7 +49,8 @@ class CaptureOverrideTest {
         compose.onNodeWithText("Capture test frame").performClick()
         compose.runOnIdle {
             assertEquals(CaptureKind.CARD, requested)
-            assertSame(fixture, result)
+            assertSame(fixture.getValue("image"), result?.getValue("image")?.bytes)
+            assertNull(result?.getValue("image")?.method)
         }
     }
 }

@@ -4,44 +4,58 @@ Native Kotlin/Compose identity verification for **Android 7.0 / API 24+**.
 The SDK runs the same consent, name, ID details, document capture, three-pose
 selfie, proof of address, review, status and correction flow as the iOS SDK.
 
-## Install
+## Install (Maven Central)
 
-### Maven Central
-
-Maven Central is already in a default Android project's repositories. Add:
+Use Google Maven and Maven Central in the host app’s repository list.
 
 ```kotlin
-dependencies { implementation("cc.identified:identified-sdk:0.1.1") }
+dependencies { implementation("cc.identified:identified-sdk:0.2.0") }
 ```
 
-### JitPack (still supported)
+## Install (JitPack alternative)
+
+Add JitPack to the host app's `settings.gradle.kts`, then the dependency:
 
 ```kotlin
 dependencyResolutionManagement {
     repositories { google(); mavenCentral(); maven("https://jitpack.io") }
 }
-dependencies { implementation("com.github.fening:identified-android-sdk:0.1.1") }
 ```
 
-Both coordinates serve the same code. Moving from JitPack to Central is a one-line
-change; `0.1.0` exists on JitPack only.
+```kotlin
+dependencies { implementation("com.github.fening:identified-android-sdk:0.2.0") }
+```
 
 The host still declares the Android library, Kotlin Android, Compose compiler,
 serialization and Parcelize plugins (the example uses AGP 8.10.1, Kotlin 2.2.21).
-The SDK's own dependencies come transitively.
+The SDK’s own dependencies come transitively.
 
 ## Validation status
 
-**No physical-device run is on record for Android.** The SDK passes unit tests,
-lint and emulator-based connected tests, but liveness and real-document capture
-have not been validated on hardware. **iOS has:** a full flow on a physical
-iPhone 12 against production on 2026-11-06. Treat Android as unproven on devices
-until a hardware run is recorded.
+The Android SDK passes unit tests, lint and emulator-based connected tests.
+Ten synthetic camera-frame tests passed on a physical Pixel 6 on 2026-11-24.
+Full live liveness and real-document capture on Android hardware remain
+pending. The iOS SDK previously completed a production flow on a physical
+iPhone 12 on 2026-11-06.
+
+## Language
+
+The SDK bundles English and French. A supported session locale, such as
+`fr-CA`, takes precedence over the host app’s language. The welcome screen
+offers both languages and keeps the applicant’s choice for that verification
+while it remains open. A language change clears any consent choices the
+applicant has checked without submitting. The server records the version of
+the consent wording shown to the applicant.
+
+The session’s published template can also customize welcome, checklist and
+submission messages. Applicants can choose additional published languages
+for those messages. The built-in screens and consent use English for
+languages beyond English and French.
 
 ## License
 
-MIT, see `LICENSE`. The bundled DM Sans and Outfit fonts are under the SIL Open
-Font License; notices are in `identified-sdk/src/main/assets/identified-fonts`.
+MIT, see `LICENSE`. The bundled Figtree font is under the SIL Open
+Font License; its notice is in `identified-sdk/src/main/assets/identified-fonts`.
 
 ## Build the example
 
@@ -137,7 +151,10 @@ verification.launch(IdentifiedConfiguration(token, appearance = appearance))
 
 Both palettes expose accent/on-accent, background, surface, primary/secondary
 text, border, error, success and warning colours. Defaults match iOS. Font files
-belong in the host app's `src/main/assets/fonts/` directory. Camera overlays use
+belong in the host app's `src/main/assets/fonts/` directory. The defaults are the
+redesigned flow: white pages, an olive accent, Figtree, 8dp fields with 16dp
+cards, and pill buttons, in light mode unless the host asks for `SYSTEM` or
+`DARK`. Camera overlays use
 high-contrast instructions and inherit the host accent.
 
 ## State and privacy

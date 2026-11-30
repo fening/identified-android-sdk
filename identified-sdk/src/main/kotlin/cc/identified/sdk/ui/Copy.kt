@@ -2,8 +2,55 @@ package cc.identified.sdk.ui
 
 import android.content.Context
 import cc.identified.sdk.R
+import cc.identified.sdk.core.ConsentVersion
+import cc.identified.sdk.core.HostedSession
+import cc.identified.sdk.core.IDDetailsInput
+import java.util.Locale
 
-internal class Copy(private val context: Context) {
+internal fun flowLanguageLabel(tag: String): String = when (tag) {
+    "en" -> "English"
+    "fr" -> "Français"
+    else -> Locale.forLanguageTag(tag).let { it.getDisplayName(it).ifEmpty { tag } }
+}
+
+internal class Copy(private val context: Context, private val selectedLocale: String? = null) {
+    val language: String get() = context.getString(R.string.identified_copy_language)
+    val locale: Locale get() = context.resources.configuration.locales[0]
+    val messageLocale: String get() = selectedLocale ?: language
+
+    fun templateMessage(session: HostedSession?, field: (HostedSession.FlowTemplate.Copy) -> String?): String? {
+        val business = session?.branding?.displayName?.takeIf { it.isNotEmpty() } ?: text("entry.brand_fallback")
+        return session?.flowTemplate?.message(messageLocale, business, field)
+    }
+
+    val consentVersion: String get() = ConsentVersion.localized(language)
+
+    fun idType(key: String): String =
+        when (key) {
+            "national_id", "passport", "drivers_license", "state_id", "permanent_resident_card", "work_permit" ->
+                text("id.option.$key")
+            else -> IDDetailsInput.label(key)
+        }
+
+    /** The line under an ID type on "Provide an ID". */
+    fun idTypeDetail(key: String): String =
+        when (key) {
+            "national_id", "passport", "drivers_license", "state_id", "permanent_resident_card", "work_permit" ->
+                text("id.option.$key.detail")
+            else -> ""
+        }
+
+    fun proofType(key: String, label: String, hint: String?): Pair<String, String?> =
+        if (language == "fr" && key in proofTypes) {
+            text("poa.type.$key") to text("poa.type.$key.hint")
+        } else {
+            label to hint
+        }
+
+    private companion object {
+        val proofTypes = setOf("utility_bill", "bank_statement", "tenancy_agreement", "tax_document", "government_letter")
+    }
+
     fun text(key: String, vararg args: Any): String {
         val id =
             when (key) {
@@ -20,6 +67,7 @@ internal class Copy(private val context: Context) {
                 "entry.unavailable.body" -> R.string.identified_entry_unavailable_body
                 "entry.unavailable.retry" -> R.string.identified_entry_unavailable_retry
                 "entry.title" -> R.string.identified_entry_title
+                "entry.language" -> R.string.identified_entry_language
                 "entry.body" -> R.string.identified_entry_body
                 "entry.brand_fallback" -> R.string.identified_entry_brand_fallback
                 "entry.small_print" -> R.string.identified_entry_small_print
@@ -133,13 +181,14 @@ internal class Copy(private val context: Context) {
                 "flow.continue" -> R.string.identified_flow_continue
                 "flow.saving" -> R.string.identified_flow_saving
                 "id.title" -> R.string.identified_id_title
+                "id.passport_issuer" -> R.string.identified_id_passport_issuer
+                "id.passport_issuer_other" -> R.string.identified_id_passport_issuer_other
+                "id.passport_issuer_required" -> R.string.identified_id_passport_issuer_required
+                "id.unavailable" -> R.string.identified_id_unavailable
                 "id.subtitle" -> R.string.identified_id_subtitle
                 "id.dob" -> R.string.identified_id_dob
                 "id.type" -> R.string.identified_id_type
-                "id.type_placeholder" -> R.string.identified_id_type_placeholder
                 "id.number" -> R.string.identified_id_number
-                "id.number_ghana" -> R.string.identified_id_number_ghana
-                "id.ghana_helper" -> R.string.identified_id_ghana_helper
                 "id.missing_dob" -> R.string.identified_id_missing_dob
                 "id.missing_type" -> R.string.identified_id_missing_type
                 "id.invalid_ghana" -> R.string.identified_id_invalid_ghana
@@ -149,6 +198,9 @@ internal class Copy(private val context: Context) {
                 "checklist.loading" -> R.string.identified_checklist_loading
                 "checklist.error" -> R.string.identified_checklist_error
                 "checklist.retry" -> R.string.identified_checklist_retry
+                "checklist.camera.front" -> R.string.identified_checklist_camera_front
+                "checklist.camera.back" -> R.string.identified_checklist_camera_back
+                "checklist.camera.id" -> R.string.identified_checklist_camera_id
                 "checklist.done" -> R.string.identified_checklist_done
                 "checklist.required" -> R.string.identified_checklist_required
                 "checklist.changes.title" -> R.string.identified_checklist_changes_title
@@ -177,9 +229,16 @@ internal class Copy(private val context: Context) {
                 "brief.license_back.point2" -> R.string.identified_brief_license_back_point2
                 "brief.license_back.point3" -> R.string.identified_brief_license_back_point3
                 "brief.government_id.lead" -> R.string.identified_brief_government_id_lead
-                "brief.open_camera" -> R.string.identified_brief_open_camera
-                "documents.subtitle" -> R.string.identified_documents_subtitle
+                "brief.take_id_photo" -> R.string.identified_brief_take_id_photo
+                "brief.start_selfie" -> R.string.identified_brief_start_selfie
+                "camera.use_and_take_back" -> R.string.identified_camera_use_and_take_back
                 "documents.uploading" -> R.string.identified_documents_uploading
+                "documents.preparing" -> R.string.identified_documents_preparing
+                "documents.choose_photo" -> R.string.identified_documents_choose_photo
+                "documents.choose_another" -> R.string.identified_documents_choose_another
+                "documents.file_unavailable" -> R.string.identified_documents_file_unavailable
+                "documents.invalid_photo" -> R.string.identified_documents_invalid_photo
+                "documents.no_camera_upload" -> R.string.identified_documents_no_camera_upload
                 "documents.error" -> R.string.identified_documents_error
                 "card.hint.fit_edges" -> R.string.identified_card_hint_fit_edges
                 "card.hint.light" -> R.string.identified_card_hint_light
@@ -187,10 +246,6 @@ internal class Copy(private val context: Context) {
                 "card.hint.closer" -> R.string.identified_card_hint_closer
                 "card.hint.capturing" -> R.string.identified_card_hint_capturing
                 "selfie.title" -> R.string.identified_selfie_title
-                "brief.selfie.lead" -> R.string.identified_brief_selfie_lead
-                "brief.selfie.point1" -> R.string.identified_brief_selfie_point1
-                "brief.selfie.point2" -> R.string.identified_brief_selfie_point2
-                "brief.selfie.point3" -> R.string.identified_brief_selfie_point3
                 "selfie.too_few" -> R.string.identified_selfie_too_few
                 "selfie.review.text" -> R.string.identified_selfie_review_text
                 "selfie.review.alt" -> R.string.identified_selfie_review_alt
@@ -347,9 +402,105 @@ internal class Copy(private val context: Context) {
                 "status.reason.number.title" -> R.string.identified_status_reason_number_title
                 "status.reason.number.message" -> R.string.identified_status_reason_number_message
                 "status.case_id" -> R.string.identified_status_case_id
+                "status.current" -> R.string.identified_status_current
                 "status.resubmit" -> R.string.identified_status_resubmit
                 "captured.title" -> R.string.identified_captured_title
                 "captured.pdf" -> R.string.identified_captured_pdf
+                "consent.phone.title" -> R.string.identified_consent_phone_title
+                "consent.phone.body" -> R.string.identified_consent_phone_body
+                "consent.phone.more" -> R.string.identified_consent_phone_more
+                "contact.email.title" -> R.string.identified_contact_email_title
+                "contact.email.subtitle" -> R.string.identified_contact_email_subtitle
+                "contact.email.instructions" -> R.string.identified_contact_email_instructions
+                "contact.email.field" -> R.string.identified_contact_email_field
+                "contact.email.verify" -> R.string.identified_contact_email_verify
+                "contact.email.verified" -> R.string.identified_contact_email_verified
+                "contact.email.required" -> R.string.identified_contact_email_required
+                "contact.email.invalid" -> R.string.identified_contact_email_invalid
+                "contact.phone.title" -> R.string.identified_contact_phone_title
+                "contact.phone.subtitle" -> R.string.identified_contact_phone_subtitle
+                "contact.phone.instructions" -> R.string.identified_contact_phone_instructions
+                "contact.phone.field" -> R.string.identified_contact_phone_field
+                "contact.phone.verify" -> R.string.identified_contact_phone_verify
+                "contact.phone.verified" -> R.string.identified_contact_phone_verified
+                "contact.phone.required" -> R.string.identified_contact_phone_required
+                "contact.phone.invalid" -> R.string.identified_contact_phone_invalid
+                "contact.code" -> R.string.identified_contact_code
+                "contact.send" -> R.string.identified_contact_send
+                "contact.resend" -> R.string.identified_contact_resend
+                "contact.expired" -> R.string.identified_contact_expired
+                "contact.expiry" -> R.string.identified_contact_expiry
+                "contact.resend_at" -> R.string.identified_contact_resend_at
+                "contact.load_failed" -> R.string.identified_contact_load_failed
+                "contact.send_failed" -> R.string.identified_contact_send_failed
+                "contact.verify_failed" -> R.string.identified_contact_verify_failed
+                "contact.rate_limited" -> R.string.identified_contact_rate_limited
+                "contact.invalid_code" -> R.string.identified_contact_invalid_code
+                "consent.contact.title" -> R.string.identified_consent_contact_title
+                "consent.contact.body" -> R.string.identified_consent_contact_body
+                "consent.contact.more" -> R.string.identified_consent_contact_more
+                "consent.use.more4" -> R.string.identified_consent_use_more4
+                "consent.retention.more3" -> R.string.identified_consent_retention_more3
+                "consent.rights.more4" -> R.string.identified_consent_rights_more4
+                "terms.5.p4" -> R.string.identified_terms_5_p4
+                "id.option.national_id" -> R.string.identified_id_option_national_id
+                "id.option.passport" -> R.string.identified_id_option_passport
+                "id.option.drivers_license" -> R.string.identified_id_option_drivers_license
+                "id.option.state_id" -> R.string.identified_id_option_state_id
+                "id.option.permanent_resident_card" -> R.string.identified_id_option_permanent_resident_card
+                "id.option.work_permit" -> R.string.identified_id_option_work_permit
+                "poa.type.utility_bill" -> R.string.identified_poa_type_utility_bill
+                "poa.type.utility_bill.hint" -> R.string.identified_poa_type_utility_bill_hint
+                "poa.type.bank_statement" -> R.string.identified_poa_type_bank_statement
+                "poa.type.bank_statement.hint" -> R.string.identified_poa_type_bank_statement_hint
+                "poa.type.tenancy_agreement" -> R.string.identified_poa_type_tenancy_agreement
+                "poa.type.tenancy_agreement.hint" -> R.string.identified_poa_type_tenancy_agreement_hint
+                "poa.type.tax_document" -> R.string.identified_poa_type_tax_document
+                "poa.type.tax_document.hint" -> R.string.identified_poa_type_tax_document_hint
+                "poa.type.government_letter" -> R.string.identified_poa_type_government_letter
+                "poa.type.government_letter.hint" -> R.string.identified_poa_type_government_letter_hint
+                "installation.opt_in" -> R.string.identified_installation_opt_in
+                "installation.explainer" -> R.string.identified_installation_explainer
+                "installation.remove" -> R.string.identified_installation_remove
+                "installation.removed" -> R.string.identified_installation_removed
+                "installation.remove_failed" -> R.string.identified_installation_remove_failed
+                "monitoring.allow" -> R.string.identified_monitoring_allow
+                "monitoring.explainer" -> R.string.identified_monitoring_explainer
+                "monitoring.withdraw" -> R.string.identified_monitoring_withdraw
+                "monitoring.withdrawn" -> R.string.identified_monitoring_withdrawn
+                "monitoring.withdraw_failed" -> R.string.identified_monitoring_withdraw_failed
+                "monitoring.unconfirmed" -> R.string.identified_monitoring_unconfirmed
+                "entry.need.id" -> R.string.identified_entry_need_id
+                "entry.need.id_detail" -> R.string.identified_entry_need_id_detail
+                "entry.need.selfie" -> R.string.identified_entry_need_selfie
+                "entry.need.selfie_detail" -> R.string.identified_entry_need_selfie_detail
+                "entry.need.address" -> R.string.identified_entry_need_address
+                "entry.need.address_detail" -> R.string.identified_entry_need_address_detail
+                "entry.on_behalf" -> R.string.identified_entry_on_behalf
+                "id.choose.title" -> R.string.identified_id_choose_title
+                "id.choose.subtitle" -> R.string.identified_id_choose_subtitle
+                "id.country" -> R.string.identified_id_country
+                "id.country.search" -> R.string.identified_id_country_search
+                "id.country.none" -> R.string.identified_id_country_none
+                "id.recommended" -> R.string.identified_id_recommended
+                "id.invalid_number" -> R.string.identified_id_invalid_number
+                "id.option.national_id.detail" -> R.string.identified_id_option_national_id_detail
+                "id.option.passport.detail" -> R.string.identified_id_option_passport_detail
+                "id.option.drivers_license.detail" -> R.string.identified_id_option_drivers_license_detail
+                "id.option.state_id.detail" -> R.string.identified_id_option_state_id_detail
+                "id.option.permanent_resident_card.detail" -> R.string.identified_id_option_permanent_resident_card_detail
+                "id.option.work_permit.detail" -> R.string.identified_id_option_work_permit_detail
+                "capture.title.front" -> R.string.identified_capture_title_front
+                "capture.title.back" -> R.string.identified_capture_title_back
+                "capture.upload_instead" -> R.string.identified_capture_upload_instead
+                "confirm.title" -> R.string.identified_confirm_title
+                "confirm.body" -> R.string.identified_confirm_body
+                "confirm.body_back" -> R.string.identified_confirm_body_back
+                "camera.retake_photo" -> R.string.identified_camera_retake_photo
+                "documents.uploading_detail" -> R.string.identified_documents_uploading_detail
+                "selfie.lede" -> R.string.identified_selfie_lede
+                "selfie.tip.light" -> R.string.identified_selfie_tip_light
+                "selfie.tip.glasses" -> R.string.identified_selfie_tip_glasses
                 else -> error("Unknown copy key: $key")
             }
         return if (args.isEmpty()) context.getString(id) else context.getString(id, *args)

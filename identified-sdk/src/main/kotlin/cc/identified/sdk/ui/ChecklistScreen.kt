@@ -17,18 +17,25 @@ internal fun ChecklistScreen(m: FlowViewModel, s: FlowState) {
     LaunchedEffect(m) { m.refreshChecklist() }
     val session = s.session
     val current = s.current
+    val destination = s.checklistDestination
+    val actionKey = if (destination is Destination.Documents && destination.openCamera) {
+        when (destination.startAt) {
+            DocType.licenseFront -> "checklist.camera.front"
+            DocType.licenseBack -> "checklist.camera.back"
+            else -> "checklist.camera.id"
+        }
+    } else "flow.continue"
     Shell(
         m,
         s,
         "checklist.title",
         "checklist.subtitle",
+        titleCopy = c.templateMessage(session) { it.checklistTitle },
+        subtitleCopy = c.templateMessage(session) { it.checklistBody },
         footer = {
             Primary(
-                c.text("flow.continue"),
-                !s.busy &&
-                    session != null &&
-                    current != null &&
-                    !FlowRouting.correctionNeeded(current, session),
+                c.text(actionKey),
+                !s.busy && destination != null,
                 action = m::continueChecklist,
             )
         },
@@ -80,6 +87,8 @@ internal fun ChecklistScreen(m: FlowViewModel, s: FlowState) {
                         )
                     }
             }
+            MonitoringPrivacyControl(m, s)
+            InstallationPrivacyControl(m, s)
         }
     }
 }

@@ -22,7 +22,13 @@ internal fun ReviewScreen(m: FlowViewModel, s: FlowState) {
     val c = LocalCopy.current
     var optIn by m.drafts::reportOptIn
     var email by m.drafts::reportEmail
-    LaunchedEffect(m) { m.loadCase() }
+    var loadRequested by remember(m) { mutableStateOf(false) }
+    LaunchedEffect(m, s.busy) {
+        if (!loadRequested && !s.busy) {
+            loadRequested = true
+            m.loadCase()
+        }
+    }
     val items =
         s.current?.let {
             FlowRules.checklist(
@@ -30,6 +36,7 @@ internal fun ReviewScreen(m: FlowViewModel, s: FlowState) {
                 FlowRules.orderedCaptureSteps(s.session?.requiredDocuments.orEmpty()),
             )
         }
+    val missingContacts = s.requiredContacts.filter { s.contact(it).verified != true }
     if (s.busy && s.current != null) {
         Processing(
             listOf(
@@ -52,7 +59,7 @@ internal fun ReviewScreen(m: FlowViewModel, s: FlowState) {
         footer = {
             Primary(
                 c.text("review.submit"),
-                !s.busy && items != null && items.all { it.complete },
+                !s.busy && items != null && items.all { it.complete } && missingContacts.isEmpty(),
                 "identified-submit",
             ) {
                 m.submit(optIn, email)
@@ -64,7 +71,15 @@ internal fun ReviewScreen(m: FlowViewModel, s: FlowState) {
             Secondary(c.text("checklist.retry"), action = m::loadCase)
         }
         items?.let { ReviewRows(it) }
+        for (channel in missingContacts) {
+            Support(c.text("contact.${channel.key}.required"))
+            Secondary(c.text("contact.${channel.key}.verify")) { m.openContact(channel) }
+        }
         CapturedStrip(m.acceptedCaptures)
+        if (s.current != null) {
+            MonitoringPrivacyControl(m, s)
+            InstallationPrivacyControl(m, s)
+        }
         TintedPanel {
             Row(
                 modifier =
@@ -194,35 +209,53 @@ internal fun StatusScreen(m: FlowViewModel, s: FlowState) {
                         StatusTone.WAITING -> LocalPalette.current.textPrimary
                     }
                 )
+            val success = summary.tone == StatusTone.SUCCESS
             Box(
                 Modifier.align(Alignment.CenterHorizontally)
                     .size(88.dp)
-                    .background(
-                        if (
-                            summary.tone == StatusTone.WAITING &&
-                                LocalPalette.current == Palette.Light
-                        )
-                            Color(0xFFDCD6FF)
-                        else toneColor.copy(alpha = .12f),
-                        CircleShape,
+                    .then(
+                        if (summary.tone == StatusTone.WAITING) Modifier
+                        else
+                            Modifier.background(
+                                if (success) accentSoft() else toneColor.copy(alpha = .14f),
+                                CircleShape,
+                            )
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                StatusGlyph(summary.tone, toneColor)
+                // Every wait shows the same soft shape as the web, not a clock.
+                if (summary.tone == StatusTone.WAITING) MorphingShape(Modifier.size(68.dp))
+                else StatusGlyph(summary.tone, if (success) MaterialTheme.colorScheme.primary else toneColor)
             }
+            val title = c.text("status.$prefix.title")
+            val body = c.text("status.$prefix.body")
+            val showsCompletion = HostedSession.FlowTemplate.showsCompletionCopy(current.status)
+            val completionTitle = if (showsCompletion) c.templateMessage(s.session) { it.completionTitle } else null
+            val completionBody = if (showsCompletion) c.templateMessage(s.session) { it.completionBody } else null
             Text(
-                c.text("status.$prefix.title"),
+                completionTitle ?: title,
                 style = MaterialTheme.typography.titleLarge,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().semantics { heading() },
             )
             Text(
-                c.text("status.$prefix.body"),
+                completionBody ?: body,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.widthIn(max = 304.dp).align(Alignment.CenterHorizontally),
             )
+            if (completionTitle != null || completionBody != null) {
+                Column(
+                    Modifier.widthIn(max = 304.dp).align(Alignment.CenterHorizontally),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(c.text("status.current"), style = MaterialTheme.typography.labelLarge)
+                    if (completionTitle != null) Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (completionBody != null) Text(body, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
             if (summary.background.pending) {
                 val verified =
                     current.status == CaseStatus.backgroundPending ||
@@ -303,6 +336,8 @@ internal fun StatusScreen(m: FlowViewModel, s: FlowState) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
+            MonitoringPrivacyControl(m, s)
+            InstallationPrivacyControl(m, s)
         }
     }
 }

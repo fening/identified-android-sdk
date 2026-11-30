@@ -3,7 +3,7 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#EF6D5B</item>
+        <item name="android:colorAccent">#18181B</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
 </resources>

@@ -1,6 +1,7 @@
 package cc.identified.sdk.core
 
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -21,6 +22,7 @@ internal class ApiException(
     val status: Int,
     override val message: String,
     val exhausted: Boolean = false,
+    val code: String? = null,
 ) : Exception(message) {
     val sessionFailure: SessionFailure?
         get() = sessionFailure(status, message)
@@ -74,20 +76,55 @@ internal class ApiClient(
         ignored(exchange(request("PATCH", "api/v1/sessions/metadata", patch)))
     }
 
-    suspend fun recordConsent(scopes: List<String>) {
+    suspend fun recordConsent(scopes: List<String>, version: String = ConsentVersion.current) {
         ignored(
             exchange(
                 request(
                     "POST",
                     "api/v1/sessions/consent",
                     buildJsonObject {
-                        put("version", ConsentVersion.current)
+                        put("version", version)
                         put("scopes", JsonArray(scopes.map(::JsonPrimitive)))
                     },
                 )
             )
         )
     }
+
+    suspend fun recordWatchlistMonitoringConsent(language: String) {
+        exchange(request("POST", "api/v1/sessions/watchlist-monitoring-consent", buildJsonObject {
+            put("accepted", true)
+            put("version", if (language == "fr") "2026-11-24-watchlist-monitoring-fr" else "2026-11-24-watchlist-monitoring")
+        }))
+    }
+
+    suspend fun withdrawWatchlistMonitoringConsent() {
+        exchange(request("DELETE", "api/v1/sessions/watchlist-monitoring-consent"))
+    }
+
+    suspend fun recordInstallationRecognition(token: String, language: String) {
+        exchange(request("POST", "api/v1/sessions/app-installation-signal", buildJsonObject {
+            put("accepted", true)
+            put("token", token)
+            put("version", if (language == "fr") "2026-11-24-app-installation-fr" else "2026-11-24-app-installation")
+        }))
+    }
+
+    suspend fun removeInstallationRecognition() {
+        exchange(request("DELETE", "api/v1/sessions/app-installation-signal"))
+    }
+
+    suspend fun contactStatus(channel: ContactChannel): ContactStatus =
+        decode(exchange(request("GET", "api/contact/${channel.key}/status")))
+
+    suspend fun requestContactCode(channel: ContactChannel, destination: String): ContactChallenge =
+        decode(exchange(request("POST", "api/contact/${channel.key}/request", buildJsonObject { put(channel.key, destination) })))
+
+    suspend fun verifyContactCode(channel: ContactChannel, challengeId: String, code: String): ContactStatus =
+        decode(exchange(request("POST", "api/contact/${channel.key}/verify", buildJsonObject {
+            put("challenge_id", challengeId)
+            put("code", code)
+        })))
 
     suspend fun getOrCreateCase(session: HostedSession): VerificationCase =
         decode(
@@ -123,13 +160,18 @@ internal class ApiClient(
         captureRole: String?,
         data: ByteArray,
         mimeType: String,
+        captureMethod: DocumentCaptureSource? = null,
+        uploadId: UUID? = null,
     ) {
         val body =
             MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("type", docType)
+                .addFormDataPart("capture_platform", "android")
                 .apply {
                     if (captureRole != null) addFormDataPart("capture_role", captureRole)
+                    if (captureMethod != null) addFormDataPart("capture_source", captureMethod.wireValue)
+                    if (uploadId != null) addFormDataPart("client_upload_id", uploadId.toString())
                     addFormDataPart(
                         "file",
                         uploadFilename(docType, mimeType),
@@ -285,6 +327,7 @@ internal class ApiClient(
                                                 it.code,
                                                 message,
                                                 upload && it.code == 422 && exhausted,
+                                                (parsed?.get("code") as? JsonPrimitive)?.takeIf { p -> p.isString }?.content,
                                             )
                                         )
                                 } else if (continuation.isActive) continuation.resume(text)

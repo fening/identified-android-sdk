@@ -14,6 +14,7 @@ internal object ConsentContent {
         val background = "background" in scopes
         val poa = DocType.proofOfAddress in s.requiredDocuments
         val brand = brand(s, c)
+        val sentenceBrand = brand.replaceFirstChar { it.titlecase() }
         fun texts(prefix: String, count: Int) = (1..count).map { c.text("$prefix$it") }
         return buildList {
             val labels = s.requiredDocuments.joinToString(", ") { docLabel(it, c) }
@@ -29,6 +30,22 @@ internal object ConsentContent {
                         (if (poa) listOf(c.text("consent.collect.more3")) else emptyList()),
                 )
             )
+            if (CheckType.contactEmail in s.requiredChecks)
+                add(
+                    ConsentSection(
+                        c.text("consent.contact.title"),
+                        c.text("consent.contact.body"),
+                        listOf(c.text("consent.contact.more")),
+                    )
+                )
+            if (CheckType.contactPhone in s.requiredChecks)
+                add(
+                    ConsentSection(
+                        c.text("consent.phone.title"),
+                        c.text("consent.phone.body"),
+                        listOf(c.text("consent.phone.more")),
+                    )
+                )
             if (biometric)
                 add(
                     ConsentSection(
@@ -65,6 +82,7 @@ internal object ConsentContent {
                     ),
                     listOf(
                         c.text("consent.use.more1", brand),
+                        c.text("consent.use.more4", brand),
                         c.text("consent.use.more2"),
                         c.text("consent.use.more3"),
                     ),
@@ -80,10 +98,11 @@ internal object ConsentContent {
             add(
                 ConsentSection(
                     c.text("consent.retention.title"),
-                    c.text("consent.retention.body", brand),
+                    c.text("consent.retention.body"),
                     listOf(
-                        c.text("consent.retention.more1", brand, brand),
-                        c.text("consent.retention.more2"),
+                        c.text("consent.retention.more1"),
+                        c.text("consent.retention.more2", sentenceBrand, sentenceBrand, brand),
+                        c.text("consent.retention.more3"),
                     ),
                 )
             )
@@ -93,8 +112,9 @@ internal object ConsentContent {
                     c.text("consent.rights.body"),
                     listOf(
                         c.text("consent.rights.more1", brand),
-                        c.text("consent.rights.more2"),
-                        c.text("consent.rights.more3", brand),
+                        c.text("consent.rights.more2", brand, brand),
+                        c.text("consent.rights.more3"),
+                        c.text("consent.rights.more4", brand),
                     ),
                 )
             )

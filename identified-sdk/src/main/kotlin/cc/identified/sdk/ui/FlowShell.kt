@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -31,6 +30,8 @@ internal fun Shell(
     centeredContent: Boolean = false,
     titleCopy: String? = null,
     subtitleCopy: String? = null,
+    /** Overrides Back for a screen with steps of its own. */
+    onBack: (() -> Unit)? = null,
     footer: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -44,16 +45,14 @@ internal fun Shell(
                 "identified-screen-${step?.name?.lowercase() ?: state.route.javaClass.simpleName.lowercase()}"
             )
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp)) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (
-                    state.path.isNotEmpty() &&
-                        state.route != Route.Step(Destination.Checklist) &&
-                        state.route != Route.Step(Destination.Status)
-                ) {
+                if (onBack != null) {
+                    NavigationIcon(c.text("camera.back"), false, !state.busy, action = onBack)
+                } else if (state.canGoBack) {
                     NavigationIcon(c.text("camera.back"), false, !state.busy, action = model::back)
                 }
                 if (lockup && LocalAppearance.current.showsLockup) BrandLockup()
@@ -66,12 +65,10 @@ internal fun Shell(
                         step,
                         state.session.requiredDocuments,
                         FlowRules.collectsName(state.session),
+                        state.session.requiredChecks,
                     )
                 val accent = MaterialTheme.colorScheme.primary
-                val end =
-                    if (LocalPalette.current.accent == cc.identified.sdk.Palette.Light.accent)
-                        Color(0xFFF6BB64)
-                    else accent
+                val track = sunkTone()
                 Column(
                     Modifier.padding(top = 12.dp).semantics(mergeDescendants = true) {
                         progressBarRangeInfo =
@@ -83,42 +80,16 @@ internal fun Shell(
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         repeat(position.total) { i ->
-                            val from = i.toFloat() / position.total
-                            val to = (i + 1f) / position.total
                             Box(
                                 Modifier.weight(1f)
-                                    .height(6.dp)
-                                    .background(
-                                        if (i < position.step)
-                                            androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                                listOf(
-                                                    androidx.compose.ui.graphics.lerp(
-                                                        accent,
-                                                        end,
-                                                        from,
-                                                    ),
-                                                    androidx.compose.ui.graphics.lerp(
-                                                        accent,
-                                                        end,
-                                                        to,
-                                                    ),
-                                                )
-                                            )
-                                        else
-                                            androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                                listOf(
-                                                    MaterialTheme.colorScheme.outline,
-                                                    MaterialTheme.colorScheme.outline,
-                                                )
-                                            ),
-                                        CircleShape,
-                                    )
+                                    .height(4.dp)
+                                    .background(if (i < position.step) accent else track, CircleShape)
                             )
                         }
                     }
                     Text(
                         c.text("flow.step", position.step, position.total)
-                            .uppercase(java.util.Locale.getDefault()),
+                            .uppercase(c.locale),
                         style =
                             MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
@@ -135,7 +106,7 @@ internal fun Shell(
                 Modifier.fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .heightIn(min = maxHeight)
-                    .padding(horizontal = 20.dp, vertical = if (compactTitle) 16.dp else 28.dp),
+                    .padding(horizontal = 24.dp, vertical = if (compactTitle) 12.dp else 16.dp),
                 verticalArrangement = if (centeredContent) Arrangement.Center else Arrangement.Top,
             ) {
                 headingCopy?.let {
@@ -150,7 +121,7 @@ internal fun Shell(
                 supportingCopy?.let {
                     Text(
                         it,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = if (headingCopy == null) 0.dp else 10.dp),
                     )
@@ -160,7 +131,7 @@ internal fun Shell(
                         .padding(
                             top =
                                 if (headingCopy != null || supportingCopy != null) {
-                                    if (compactTitle) 16.dp else 28.dp
+                                    if (compactTitle) 16.dp else 20.dp
                                 } else 0.dp
                         ),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -170,9 +141,8 @@ internal fun Shell(
                 }
             }
         }
-        val footerBorder = MaterialTheme.colorScheme.outline
-        // Padding belongs inside each measured action area so an empty slot has no border or blank
-        // band.
+        // A plain foot, as on the web: the pill sits on the page. Padding belongs inside each
+        // measured action area so an empty slot has no blank band.
         androidx.compose.ui.layout.Layout(
             content = {
                 Column(
@@ -181,21 +151,9 @@ internal fun Shell(
                     content = footer,
                 )
             },
-            modifier =
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = .85f))
-                    .drawWithContent {
-                        drawContent()
-                        if (size.height > 0f)
-                            drawLine(
-                                footerBorder,
-                                androidx.compose.ui.geometry.Offset.Zero,
-                                androidx.compose.ui.geometry.Offset(size.width, 0f),
-                                1.dp.toPx(),
-                            )
-                    },
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background),
         ) { measurables, constraints ->
-            val horizontal = 20.dp.roundToPx()
+            val horizontal = 24.dp.roundToPx()
             val top = 12.dp.roundToPx()
             val bottom = 16.dp.roundToPx()
             val child =
@@ -307,14 +265,14 @@ internal fun BrandLockup() {
                 cc.identified.sdk.R.drawable.identified_brand_mark
             ),
             null,
-            Modifier.size(16.dp),
+            Modifier.size(20.dp),
         )
         Text(
             "identified.cc",
             style =
-                MaterialTheme.typography.titleSmall.copy(
+                MaterialTheme.typography.bodySmall.copy(
                     fontSize = 13.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -42,14 +41,8 @@ internal fun Primary(
         enabled = enabled,
         modifier =
             Modifier.fillMaxWidth()
-                .heightIn(min = 54.dp)
+                .heightIn(min = 50.dp)
                 .testTag(tag)
-                .shadow(
-                    if (enabled && !pressed) 8.dp else 0.dp,
-                    MaterialTheme.shapes.large,
-                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .2f),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .2f),
-                )
                 .graphicsLayer {
                     scaleX = if (pressed) .97f else 1f
                     scaleY = if (pressed) .97f else 1f
@@ -60,22 +53,33 @@ internal fun Primary(
                 pressedElevation = 0.dp,
                 disabledElevation = 0.dp,
             ),
-        shape = MaterialTheme.shapes.large,
+        // The web's olive pill.
+        shape = CircleShape,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        Text(text)
+        Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
 @Composable
-internal fun Secondary(text: String, enabled: Boolean = true, action: () -> Unit) {
+internal fun Secondary(text: String, enabled: Boolean = true, tag: String = "", action: () -> Unit) {
     OutlinedButton(
         onClick = action,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag)),
+        shape = CircleShape,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        Text(text, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            text,
+            color = MaterialTheme.colorScheme.onSurface,
+            style =
+                MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
+                ),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
@@ -90,14 +94,15 @@ internal fun Body(text: String) {
 
 @Composable
 internal fun Panel(
-    color: Color = webSurface(),
-    borderColor: Color = MaterialTheme.colorScheme.outline,
+    color: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = Color.Transparent,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // A tonal card with no border, as the web's are. A caller may still ask for an outline.
     Surface(
         Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, borderColor),
+        shape = cardShape(),
+        border = if (borderColor == Color.Transparent) null else BorderStroke(1.dp, borderColor),
         color = color,
     ) {
         Column(
@@ -114,9 +119,15 @@ internal fun ErrorMessage(state: FlowState) {
     val error =
         state.error
             ?: state.errorKey?.let {
-                if (it == "poa.too_large")
-                    c.text(it, ProofOfAddressRules.megabytes(state.policy.maxSizeBytes))
-                else c.text(it)
+                when (it) {
+                    "poa.too_large" -> c.text(it, ProofOfAddressRules.megabytes(state.policy.maxSizeBytes))
+                    // The country's number label and hint, from the draft the subject typed.
+                    "id.invalid_number" ->
+                        LocalIdCountry.current.let { country ->
+                            c.text(it, country.numberLabel(c.language), country.hint(c.language))
+                        }
+                    else -> c.text(it)
+                }
             }
     if (error != null)
         Text(
@@ -127,15 +138,29 @@ internal fun ErrorMessage(state: FlowState) {
 }
 
 @Composable
-internal fun Loading(text: String, onClose: (() -> Unit)? = null) {
+internal fun Loading(text: String, onClose: (() -> Unit)? = null, detail: String? = null) {
     Column(
         Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        CircularProgressIndicator()
-        Spacer(Modifier.height(16.dp))
-        Body(text)
+        // Every wait shows the same soft shape. Nothing spins.
+        MorphingShape(Modifier.size(64.dp))
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (detail != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = faintTone(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
         if (onClose != null)
             TextButton(onClick = onClose, modifier = Modifier.testTag("identified-close")) {
                 Text(LocalCopy.current.text("flow.close"))
@@ -155,7 +180,7 @@ internal fun Processing(keys: List<String>, detail: String?, onClose: () -> Unit
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (LocalAppearance.current.showsLockup) BrandLockup()
@@ -170,24 +195,20 @@ internal fun Processing(keys: List<String>, detail: String?, onClose: () -> Unit
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            ProcessingArt(face = keys.firstOrNull()?.startsWith("selfie.") == true)
-            Spacer(Modifier.height(28.dp))
+            MorphingShape(Modifier.size(64.dp))
+            Spacer(Modifier.height(20.dp))
             Text(
                 c.text(keys[index]),
-                style =
-                    MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 19.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    ),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (detail != null) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     c.text(detail),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = faintTone(),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
@@ -195,7 +216,7 @@ internal fun Processing(keys: List<String>, detail: String?, onClose: () -> Unit
     }
 }
 
-/** FloatingLabelField.tsx, including its 64dp input and 18sp value. */
+/** FloatingLabelField.tsx: an outlined field whose label sits on the outline once filled. */
 @Composable
 internal fun Field(
     label: String,
@@ -203,6 +224,7 @@ internal fun Field(
     tag: String,
     onChange: (String) -> Unit,
     type: KeyboardType = KeyboardType.Text,
+    enabled: Boolean = true,
 ) {
     val interactions = remember {
         androidx.compose.foundation.interaction.MutableInteractionSource()
@@ -214,11 +236,12 @@ internal fun Field(
         androidx.compose.foundation.text.BasicTextField(
             value = value,
             onValueChange = onChange,
+            enabled = enabled,
             singleLine = true,
             interactionSource = interactions,
             textStyle =
                 MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 18.sp,
+                    fontSize = 16.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
             cursorBrush =
@@ -226,11 +249,11 @@ internal fun Field(
             keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = 54.dp)
                     .testTag(tag)
                     .background(ground, MaterialTheme.shapes.large)
                     .border(
-                        if (focused) 3.dp else 1.dp,
+                        if (focused) 2.dp else 1.dp,
                         if (focused) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.outline,
                         MaterialTheme.shapes.large,
@@ -238,7 +261,7 @@ internal fun Field(
                     .semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box(
-                    Modifier.padding(horizontal = 16.dp).padding(top = 24.dp, bottom = 8.dp),
+                    Modifier.padding(horizontal = 14.dp).padding(top = 16.dp, bottom = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     inner()
@@ -248,19 +271,21 @@ internal fun Field(
         Text(
             label,
             style =
-                if (floating) MaterialTheme.typography.bodySmall
-                else MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (floating) MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                else MaterialTheme.typography.bodyLarge,
+            color =
+                if (focused) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier =
                 if (floating)
-                    Modifier.padding(start = 16.dp)
-                        .offset(y = (-10).dp)
+                    Modifier.padding(start = 10.dp)
+                        .offset(y = (-8).dp)
                         .background(ground)
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = 4.dp)
                         .clearAndSetSemantics {}
                 else
                     Modifier.align(Alignment.CenterStart)
-                        .padding(start = 16.dp)
+                        .padding(start = 14.dp)
                         .clearAndSetSemantics {},
         )
     }
@@ -279,7 +304,7 @@ internal fun SelectionField(
     Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(
             Modifier.fillMaxWidth()
-                .heightIn(min = 64.dp)
+                .heightIn(min = 54.dp)
                 .testTag(tag)
                 .background(ground, MaterialTheme.shapes.large)
                 .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.large)
@@ -288,13 +313,13 @@ internal fun SelectionField(
                     contentDescription = label
                     stateDescription = value
                 }
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 value.ifEmpty { label },
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+                style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
             )
             val ink = MaterialTheme.colorScheme.onSurfaceVariant
@@ -345,13 +370,13 @@ internal fun SelectionField(
         if (value.isNotEmpty())
             Text(
                 label,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier =
-                    Modifier.padding(start = 16.dp)
-                        .offset(y = (-10).dp)
+                    Modifier.padding(start = 10.dp)
+                        .offset(y = (-8).dp)
                         .background(ground)
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = 4.dp)
                         .clearAndSetSemantics {},
             )
     }
@@ -364,75 +389,51 @@ internal fun webSurface(): Color =
         MaterialTheme.colorScheme.background
     else MaterialTheme.colorScheme.surface
 
-/** Entry.tsx's 104dp halo, 88dp tile and 42dp shield/check. */
+/** The welcome illustration: an ID card in a soft wash, with a small check. */
 @Composable
 internal fun IdentityHero() {
     val accent = MaterialTheme.colorScheme.primary
-    val radiusScale = LocalAppearance.current.cornerRadius.coerceAtLeast(0f) / 16f
-    Box(
-        Modifier.size(104.dp)
-            .background(
-                if (LocalPalette.current == Palette.Light || LocalPalette.current == Palette.Dark)
-                    Color(0xFFFFF0EA)
-                else accent.copy(alpha = .13f),
-                androidx.compose.foundation.shape.RoundedCornerShape((34f * radiusScale).dp),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.size(88.dp)
-                .shadow(
-                    10.dp,
-                    androidx.compose.foundation.shape.RoundedCornerShape((28f * radiusScale).dp),
-                    ambientColor = accent,
-                    spotColor = accent,
-                )
-                .background(
-                    accent,
-                    androidx.compose.foundation.shape.RoundedCornerShape((28f * radiusScale).dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.size(42.dp).clearAndSetSemantics {}) {
-                val sx = size.width / 24f
-                val sy = size.height / 24f
-                val shield =
-                    androidx.compose.ui.graphics.Path().apply {
-                        moveTo(12 * sx, 2.5f * sy)
-                        lineTo(4 * sx, 5.5f * sy)
-                        lineTo(4 * sx, 10.9f * sy)
-                        cubicTo(4 * sx, 15.5f * sy, 7.1f * sx, 19.8f * sy, 12 * sx, 21 * sy)
-                        cubicTo(16.9f * sx, 19.8f * sy, 20 * sx, 15.5f * sy, 20 * sx, 10.9f * sy)
-                        lineTo(20 * sx, 5.5f * sy)
-                        close()
-                    }
-                drawPath(
-                    shield,
-                    Color.White,
-                    style =
-                        androidx.compose.ui.graphics.drawscope.Stroke(
-                            1.6f * sx,
-                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                        ),
-                )
-                val check =
-                    androidx.compose.ui.graphics.Path().apply {
-                        moveTo(9 * sx, 11.8f * sy)
-                        lineTo(11.1f * sx, 13.9f * sy)
-                        lineTo(15 * sx, 10 * sy)
-                    }
-                drawPath(
-                    check,
-                    Color.White,
-                    style =
-                        androidx.compose.ui.graphics.drawscope.Stroke(
-                            1.7f * sx,
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                        ),
-                )
-            }
+    val wash = heroWash()
+    val card = MaterialTheme.colorScheme.background
+    val soft = accentSoft()
+    val blob = blobTone()
+    Canvas(Modifier.size(width = 132.dp, height = 112.dp).clearAndSetSemantics {}) {
+        val u = size.width / 132f
+        val line = Color(0xFFC4C8BB)
+        fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x * u, y * u)
+        fun sz(w: Float, h: Float) = androidx.compose.ui.geometry.Size(w * u, h * u)
+        drawCircle(wash, 50f * u, o(66f, 58f))
+        drawRoundRect(card, o(22f, 40f), sz(70f, 46f), androidx.compose.ui.geometry.CornerRadius(6f * u))
+        drawRoundRect(
+            line,
+            o(22f, 40f),
+            sz(70f, 46f),
+            androidx.compose.ui.geometry.CornerRadius(6f * u),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1f * u),
+        )
+        drawRoundRect(soft, o(30f, 50f), sz(18f, 24f), androidx.compose.ui.geometry.CornerRadius(3f * u))
+        listOf(52f to 30f, 61f to 22f, 70f to 26f).forEach { (y, w) ->
+            drawRoundRect(line, o(54f, y), sz(w, 4f), androidx.compose.ui.geometry.CornerRadius(2f * u))
         }
+        drawCircle(accent, 15f * u, o(93f, 85f))
+        val check =
+            androidx.compose.ui.graphics.Path().apply {
+                moveTo(87f * u, 85f * u)
+                lineTo(91.5f * u, 89.5f * u)
+                lineTo(99f * u, 81f * u)
+            }
+        drawPath(
+            check,
+            Color.White,
+            style =
+                androidx.compose.ui.graphics.drawscope.Stroke(
+                    2.4f * u,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ),
+        )
+        drawCircle(Color(0xFFF2B705), 3f * u, o(22f, 28f))
+        drawCircle(blob, 3f * u, o(114f, 86f))
     }
 }
 
@@ -615,10 +616,10 @@ internal fun TintedPanel(content: @Composable ColumnScope.() -> Unit) {
     val palette = LocalPalette.current
     Panel(
         color =
-            if (palette == Palette.Light) Color(0xFFF3F0FF) else MaterialTheme.colorScheme.surface,
+            if (palette == Palette.Light) Color(0xFFF4F4F5) else MaterialTheme.colorScheme.surface,
         borderColor =
-            if (palette == Palette.Light) Color(0xFFDCD6FF)
-            else if (palette == Palette.Dark) Color(0xFFDCD6FF).copy(alpha = .3f)
+            if (palette == Palette.Light) Color(0xFFD4D4D8)
+            else if (palette == Palette.Dark) Color(0xFFD4D4D8).copy(alpha = .3f)
             else MaterialTheme.colorScheme.outline,
         content = content,
     )

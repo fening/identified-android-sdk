@@ -46,14 +46,15 @@ import cc.identified.sdk.Palette
 import cc.identified.sdk.ColorSchemePreference
 import cc.identified.sdk.ui.LocalPalette
 import cc.identified.sdk.ui.LocalAppearance
+import cc.identified.sdk.ui.cornerBrackets
+import cc.identified.sdk.ui.splitRing
+import cc.identified.sdk.ui.turnTicks
 import cc.identified.sdk.capture.core.CaptureGeometry
 import cc.identified.sdk.capture.core.PixelSize
 import cc.identified.sdk.capture.core.TurnChallenge
 import cc.identified.sdk.capture.core.TurnPhase
 import cc.identified.sdk.capture.core.TurnStatus
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 
 /** Match web capture hues by default; host semantic overrides take precedence.
  * Custom accent remains the success/turn fallback for existing integrators. */
@@ -67,10 +68,12 @@ internal class CameraStageColors(palette: Palette, defaults: Palette) {
     val positive = hostSuccess ?: Color(0xff237f74)
     val doneGuide = hostSuccess ?: Color(0xffe8f6f0)
     val warning = if (palette.warning != defaults.warning) Color(palette.warning) else Color(0xfff59e0b)
+    val cardBackground = Color(defaults.background)
+    val cardForeground = Color(defaults.textPrimary)
 }
 
 @Composable
-private fun cameraStageColors(): CameraStageColors {
+internal fun cameraStageColors(): CameraStageColors {
     val dark = when (LocalAppearance.current.colorScheme) {
         ColorSchemePreference.SYSTEM -> isSystemInDarkTheme()
         ColorSchemePreference.LIGHT -> false
@@ -120,6 +123,8 @@ internal fun CameraStage(
     kind: CaptureKind,
     feedback: CaptureFeedback,
     showFeedback: Boolean = true,
+    /** Keep the hint clear of an "Upload instead" button above the shutter. */
+    uploadRoom: Boolean = false,
     preview: @Composable BoxScope.() -> Unit,
 ) {
     val p = CameraPresentation(feedback)
@@ -129,7 +134,12 @@ internal fun CameraStage(
         if (fillLight) colors.positive else Color.White
     } else colors.warning
     val guide = if(feedback.phase == TurnPhase.done) { if(fillLight) colors.positive else colors.doneGuide } else if (p.good) { if (fillLight) colors.positive else colors.success } else colors.warning
-    BoxWithConstraints(Modifier.fillMaxSize().background(if (fillLight) Color.White else Color.Black).testTag("camera-stage")) {
+    val background = when {
+        kind == CaptureKind.CARD -> colors.cardBackground
+        fillLight -> Color.White
+        else -> Color.Black
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(background).testTag("camera-stage")) {
         val compact = maxWidth > maxHeight
         val largeText = LocalDensity.current.fontScale > 1.3f
         val footerInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -156,9 +166,9 @@ internal fun CameraStage(
                     addRect(Rect(0f, 0f, w, h))
                     addRoundRect(RoundRect(rect, CornerRadius(10.dp.toPx())))
                 }
-                drawPath(path, Color.Black.copy(alpha=.12f))
-                drawRoundRect(if (feedback.ready) colors.success else Color.White.copy(alpha=.9f), rect.topLeft,
-                    rect.size, CornerRadius(10.dp.toPx()), style=Stroke(2.5.dp.toPx()))
+                drawPath(path, colors.cardBackground)
+                // Corner brackets, as the mockup's frame; they turn green once the card is held steady.
+                cornerBrackets(rect, if (feedback.ready) colors.success else colors.cardForeground, 3.dp.toPx())
             } else if (kind == CaptureKind.DOCUMENT && showFeedback) {
                 feedback.documentPage?.let { page ->
                     val outline = Path().apply {
@@ -181,8 +191,10 @@ internal fun CameraStage(
                     addRect(Rect(0f,0f,w,h)); addOval(bounds)
                 }
                 drawPath(mask, if (fillLight) Color.White else Color.Black)
-                drawCircle(ring.copy(alpha=.4f),r,c,style=Stroke(w/100))
-                if (p.cue == TurnPhase.left || p.cue == TurnPhase.right) {
+                val turning = p.cue == TurnPhase.left || p.cue == TurnPhase.right
+                // Four arcs with gaps at the diagonals; the turning side's arc gives way to ticks.
+                splitRing(c, r, ring, 4.dp.toPx(), if (!turning) null else if (p.cue == TurnPhase.left) "left" else "right")
+                if (turning) {
                     val left = p.cue == TurnPhase.left
                     val progress = when {
                         feedback.timed && left -> feedback.sweep / .4f
@@ -190,19 +202,7 @@ internal fun CameraStage(
                         p.good -> p.turn
                         else -> 0f
                     }.coerceIn(0f, 1f)
-                    val dashCount = 25
-                    for (index in 0 until dashCount) {
-                        val fraction = index.toFloat() / (dashCount - 1)
-                        val angle = Math.toRadians((-36 + 72 * fraction).toDouble())
-                        val direction = Offset(
-                            cos(angle).toFloat() * if (left) -1 else 1,
-                            sin(angle).toFloat(),
-                        )
-                        val start = c + direction * (r * .88f)
-                        val end = c + direction * (r * .98f)
-                        val opacity = if (progress > 0f && fraction <= progress) 1f else .32f
-                        drawLine(Color.White.copy(alpha = opacity), start, end, strokeWidth = 1.5.dp.toPx())
-                    }
+                    turnTicks(c, r, left, progress)
                 }
                 if (feedback.countdown != null) drawArc(Color.White, -90f,
                     360*feedback.sweep.coerceIn(0f,1f),false,bounds.topLeft,bounds.size,
@@ -252,10 +252,10 @@ internal fun CameraStage(
                 )
             }
         } else if(showFeedback) {
-            Text(stringResource(feedback.hint),color=if(feedback.ready) colors.success else Color.White,
+            Text(stringResource(feedback.hint),color=if(feedback.ready && kind == CaptureKind.DOCUMENT) colors.success else Color.White,
                 style=MaterialTheme.typography.titleMedium,textAlign=TextAlign.Center,
                 modifier=Modifier.align(if(compact) Alignment.CenterEnd else Alignment.BottomCenter)
-                    .then(if(compact) Modifier.width(rail) else Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom=128.dp))
+                    .then(if(compact) Modifier.width(rail) else Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom=if (uploadRoom) 188.dp else 128.dp))
                     .padding(horizontal=16.dp).background(Color.Black.copy(alpha=.55f),RoundedCornerShape(16.dp)).padding(8.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
@@ -351,23 +351,5 @@ internal fun CameraProblemPresentation(
             Text(stringResource(R.string.identified_camera_denied_settings))
         }
         androidx.compose.material3.Button(onClick=onRetry) { Text(stringResource(R.string.identified_camera_retry)) }
-    }
-}
-
-@Composable
-internal fun CameraShutterIcon() {
-    Canvas(Modifier.size(26.dp)) {
-        val unit=size.width/24
-        val body=Path().apply {
-            moveTo(3*unit,8.5f*unit)
-            lineTo(3*unit,17*unit); quadraticBezierTo(3*unit,19*unit,5*unit,19*unit)
-            lineTo(19*unit,19*unit); quadraticBezierTo(21*unit,19*unit,21*unit,17*unit)
-            lineTo(21*unit,8*unit); quadraticBezierTo(21*unit,6*unit,19*unit,6*unit)
-            lineTo(17*unit,6*unit); lineTo(15*unit,4*unit); lineTo(9*unit,4*unit)
-            lineTo(7*unit,6*unit); lineTo(5*unit,6*unit); quadraticBezierTo(3*unit,6*unit,3*unit,8.5f*unit)
-            close()
-        }
-        drawPath(body,Color.White,style=Stroke(1.6f*unit))
-        drawCircle(Color.White,3.4f*unit,Offset(12*unit,12.5f*unit),style=Stroke(1.6f*unit))
     }
 }

@@ -1,5 +1,8 @@
 package cc.identified.sdk.capture
 
+import cc.identified.sdk.core.DocumentCaptureSource
+import cc.identified.sdk.core.CapturedPhoto
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
@@ -28,7 +31,7 @@ internal class CameraBinding(
     private val kind: CaptureKind,
     private val feedback: (CaptureFeedback) -> Unit,
     private val state: (CameraRunState) -> Unit,
-    private val captured: (Map<String, ByteArray>) -> Unit,
+    private val captured: (Map<String, CapturedPhoto>) -> Unit,
 ) {
     private val main = ContextCompat.getMainExecutor(context)
     private val executor = Executors.newSingleThreadExecutor()
@@ -242,7 +245,7 @@ internal class CameraBinding(
                     }
                 }
                 feedback(output)
-                if (output.autoCapture) shutter(output.documentPage)
+                if (output.autoCapture) shutter(DocumentCaptureSource.AUTOMATIC, output.documentPage)
                 output.completed?.let { if (capturing.compareAndSet(false, true)) captured(it) }
             }
         } catch (_: Exception) {
@@ -257,9 +260,9 @@ internal class CameraBinding(
     fun startTimed() =
         synchronized(processor) { processor.startTimed(SystemClock.elapsedRealtime() / 1000.0) }
 
-    fun shutter() = shutter(null)
+    fun shutter() = shutter(DocumentCaptureSource.MANUAL, null)
 
-    private fun shutter(expectedPage: PageQuad?) {
+    private fun shutter(method: DocumentCaptureSource, expectedPage: PageQuad?) {
         if (!alive.get()) return
         if (kind == CaptureKind.SELFIE) {
             synchronized(processor) { processor.manual() }
@@ -288,7 +291,7 @@ internal class CameraBinding(
                                         CameraPixels.documentStill(bitmap, view, expectedPage)
                                     else CameraPixels.still(bitmap, view, kind)
                                     main.execute {
-                                        if (alive.get()) captured(mapOf("image" to bytes))
+                                        if (alive.get()) captured(mapOf("image" to CapturedPhoto(bytes, method)))
                                     }
                                 } catch (_: Exception) {
                                     failedCapture()

@@ -1,5 +1,9 @@
 # Releasing to Maven Central
 
+The SDK source lives in the `fening/verifica` monorepo under `mobile/android`. Cut a release by
+exporting one committed revision with `mobile/scripts/export_native_sdk_candidate.py` (it sets
+the version), replacing this repository's tree with the export, and adding a `CHANGELOG.md` entry.
+
 Coordinates: `cc.identified:identified-sdk:<version>`. Central releases are immutable: a
 published version can never be changed or deleted, so a bad build means a new version.
 
@@ -20,7 +24,7 @@ published version can never be changed or deleted, so a bad build means a new ve
 ## Each release
 
 1. Bump `version` in `identified-sdk/build.gradle.kts`, update the README coordinates, merge to
-   `main`, and tag the merge commit with the same version (`git tag 0.1.1 && git push origin 0.1.1`).
+   `main`, and tag the merge commit with the same version (`git tag <version> && git push origin <version>`).
    The tag also triggers JitPack on first request.
 2. `export GPG_KEY_ID=<fingerprint>` and run `scripts/publish-central.sh upload`. It builds, signs
    (gpg-agent asks for the passphrase), checks every file has a `.asc`, zips and uploads for

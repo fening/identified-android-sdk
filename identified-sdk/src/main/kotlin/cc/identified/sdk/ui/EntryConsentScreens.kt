@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -14,12 +15,13 @@ import cc.identified.sdk.*
 import cc.identified.sdk.capture.*
 import cc.identified.sdk.core.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EntryScreen(m: FlowViewModel, s: FlowState) {
     val c = LocalCopy.current
-    val brand =
-        s.session?.branding?.displayName?.takeIf { it.isNotEmpty() }
-            ?: c.text("entry.brand_fallback")
+    val brandName = s.session?.branding?.displayName?.takeIf { it.isNotEmpty() }
+    val brand = brandName ?: c.text("entry.brand_fallback")
+    val documents = s.session?.requiredDocuments.orEmpty()
     Shell(
         m,
         s,
@@ -29,38 +31,142 @@ internal fun EntryScreen(m: FlowViewModel, s: FlowState) {
                 !s.busy,
                 action = m::begin,
             )
+            if (brandName != null) {
+                Text(
+                    c.text("entry.on_behalf", brandName),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = faintTone(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         },
     ) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             IdentityHero()
-            Spacer(Modifier.height(32.dp))
             Text(
-                c.text("entry.title"),
+                c.templateMessage(s.session) { it.entryTitle } ?: c.text("entry.title"),
                 style = MaterialTheme.typography.titleLarge,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.semantics { heading() },
             )
-            Spacer(Modifier.height(12.dp))
             Text(
-                c.text("entry.body", brand),
-                style = MaterialTheme.typography.bodyLarge,
+                c.templateMessage(s.session) { it.entryBody } ?: c.text("entry.body", brand),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.widthIn(max = 304.dp),
             )
-            Spacer(Modifier.height(16.dp))
+            // What the subject needs, as a tonal list.
+            Column(
+                Modifier.fillMaxWidth().clip(cardShape()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (FlowRules.documentSteps(documents, CapturePhase.DOCUMENTS).isNotEmpty())
+                    NeedRow(NeedIcon.ID, c.text("entry.need.id"), c.text("entry.need.id_detail"))
+                if (DocType.selfie in documents)
+                    NeedRow(NeedIcon.FACE, c.text("entry.need.selfie"), c.text("entry.need.selfie_detail"))
+                if (DocType.proofOfAddress in documents)
+                    NeedRow(NeedIcon.HOME, c.text("entry.need.address"), c.text("entry.need.address_detail"))
+            }
             Text(
                 c.text(
                     "entry.small_print",
                     c.text(
-                        if (DocType.proofOfAddress in s.session?.requiredDocuments.orEmpty())
-                            "entry.duration_long"
+                        if (DocType.proofOfAddress in documents) "entry.duration_long"
                         else "entry.duration_short"
                     ),
                 ),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            run {
+                Column {
+                    Text(c.text("entry.language"), style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        s.availableLanguages.forEach { language ->
+                            val selected = c.messageLocale == language
+                            FilterChip(
+                                selected = selected,
+                                onClick = { if (!selected) m.selectLanguage(language) },
+                                label = { Text(flowLanguageLabel(language)) },
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                modifier = Modifier.testTag("identified-language-$language"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class NeedIcon { ID, FACE, HOME }
+
+@Composable
+private fun NeedRow(icon: NeedIcon, title: String, detail: String) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier.size(40.dp).background(MaterialTheme.colorScheme.background, androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(20.dp).clearAndSetSemantics {}) {
+                val w = size.width
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    1.7.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                )
+                fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x * w, y * w)
+                when (icon) {
+                    NeedIcon.ID -> {
+                        drawRoundRect(ink, o(.06f, .2f), androidx.compose.ui.geometry.Size(.88f * w, .6f * w),
+                            androidx.compose.ui.geometry.CornerRadius(.1f * w), style = stroke)
+                        drawCircle(ink, .09f * w, o(.32f, .44f), style = stroke)
+                        drawLine(ink, o(.2f, .66f), o(.44f, .66f), stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(ink, o(.56f, .42f), o(.8f, .42f), stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(ink, o(.56f, .58f), o(.74f, .58f), stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                    NeedIcon.FACE -> {
+                        drawCircle(ink, .42f * w, o(.5f, .5f), style = stroke)
+                        drawCircle(ink, .04f * w, o(.36f, .42f))
+                        drawCircle(ink, .04f * w, o(.64f, .42f))
+                        drawArc(ink, 20f, 140f, false, o(.3f, .38f), androidx.compose.ui.geometry.Size(.4f * w, .32f * w), style = stroke)
+                    }
+                    NeedIcon.HOME -> {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(.1f * w, .48f * w)
+                            lineTo(.5f * w, .12f * w)
+                            lineTo(.9f * w, .48f * w)
+                            moveTo(.22f * w, .4f * w)
+                            lineTo(.22f * w, .88f * w)
+                            lineTo(.78f * w, .88f * w)
+                            lineTo(.78f * w, .4f * w)
+                            moveTo(.42f * w, .88f * w)
+                            lineTo(.42f * w, .64f * w)
+                            lineTo(.58f * w, .64f * w)
+                            lineTo(.58f * w, .88f * w)
+                        }
+                        drawPath(path, ink, style = stroke)
+                    }
+                }
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                color = ink,
+            )
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -71,6 +177,8 @@ internal fun ConsentScreen(m: FlowViewModel, s: FlowState) {
     val c = LocalCopy.current
     val session = s.session ?: return
     var agreed by m.drafts::agreed
+    var recognizeInstallation by m.drafts::recognizeInstallation
+    var allowMonitoring by m.drafts::allowMonitoring
     Shell(
         m,
         s,
@@ -81,7 +189,7 @@ internal fun ConsentScreen(m: FlowViewModel, s: FlowState) {
             Primary(
                 c.text(if (s.busy) "consent.button_busy" else "consent.button"),
                 agreed && !s.busy,
-                action = m::consent,
+                action = { m.consent(c.consentVersion, recognizeInstallation, c.language, allowMonitoring) },
             )
         },
     ) {
@@ -125,6 +233,38 @@ internal fun ConsentScreen(m: FlowViewModel, s: FlowState) {
                         modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {},
                     )
                 }
+            }
+        }
+        if (session.watchlistMonitoringOffered && !session.watchlistMonitoringEnrolled) {
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = allowMonitoring,
+                        onCheckedChange = { allowMonitoring = it },
+                        enabled = !s.busy,
+                        modifier = Modifier.testTag("identified-monitoring-opt-in").semantics {
+                            contentDescription = c.text("monitoring.allow")
+                        },
+                    )
+                    Body(c.text("monitoring.allow"))
+                }
+                Support(c.text("monitoring.explainer"))
+            }
+        }
+        if (session.appInstallationSignalScope != null) {
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = recognizeInstallation,
+                        onCheckedChange = { recognizeInstallation = it },
+                        enabled = !s.busy,
+                        modifier = Modifier.testTag("identified-installation-opt-in").semantics {
+                            contentDescription = c.text("installation.opt_in")
+                        },
+                    )
+                    Body(c.text("installation.opt_in"))
+                }
+                Support(c.text("installation.explainer"))
             }
         }
         Row(
@@ -206,6 +346,7 @@ internal fun TermsScreen(m: FlowViewModel, s: FlowState) {
             Text(c.text("terms.$i.title"), style = MaterialTheme.typography.titleMedium)
             val count =
                 when (i) {
+                    5 -> 4
                     6 -> 2
                     7 -> 4
                     else -> 3
@@ -213,7 +354,7 @@ internal fun TermsScreen(m: FlowViewModel, s: FlowState) {
             for (p in 1..count) Body(
                 when ("$i.$p") {
                     "1.2" -> c.text("terms.1.p2", brand)
-                    "7.3" -> c.text("terms.7.p3", ConsentVersion.current)
+                    "7.3" -> c.text("terms.7.p3", ConsentVersion.forChecks(c.consentVersion, s.session?.requiredChecks.orEmpty()))
                     else -> c.text("terms.$i.p$p")
                 }
             )

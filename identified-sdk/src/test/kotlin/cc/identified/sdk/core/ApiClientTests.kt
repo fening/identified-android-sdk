@@ -60,9 +60,19 @@ class ApiClientTests {
             client.recordConsent(listOf("identity", "biometric"))
             server.takeRequest().also {
                 val body = CoreJson.parseToJsonElement(it.body.readUtf8()).jsonObject
-                assertEquals("2026-09-04", body["version"]!!.jsonPrimitive.content)
+                assertEquals(ConsentVersion.current, body["version"]!!.jsonPrimitive.content)
                 assertEquals(2, body["scopes"]!!.jsonArray.size)
             }
+        }
+
+    @Test
+    fun consentPostsTheFrenchWordingVersion() =
+        runBlocking<Unit> {
+            respond("{}")
+            client.recordConsent(listOf("identity"), ConsentVersion.localized("fr"))
+            val body = CoreJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals("2026-11-23-native-fr", body["version"]!!.jsonPrimitive.content)
+            assertEquals(listOf("identity"), body["scopes"]!!.jsonArray.map { it.jsonPrimitive.content })
         }
 
     @Test
@@ -98,11 +108,18 @@ class ApiClientTests {
     fun multipartIsOrderedAndUploadDoesNotNeedEnvelope() =
         runBlocking<Unit> {
             server.enqueue(MockResponse().setBody("""{"success":true,"documentUrl":"url"}"""))
-            client.uploadDocument("c", "selfie", "center", byteArrayOf(0, 1, 2), "image/jpeg")
+            val uploadId = java.util.UUID.randomUUID()
+            client.uploadDocument("c", "selfie", "center", byteArrayOf(0, 1, 2), "image/jpeg", DocumentCaptureSource.MANUAL, uploadId)
             val request = server.takeRequest()
             val body = request.body.readUtf8()
             assertTrue(body.indexOf("name=\"type\"") < body.indexOf("name=\"capture_role\""))
             assertTrue(body.indexOf("name=\"capture_role\"") < body.indexOf("name=\"file\""))
+            val captureSourcePart = body.substringAfter("name=\"capture_source\"").substringBefore("\r\n--")
+            assertTrue(captureSourcePart.endsWith("\r\n\r\ncamera_manual"))
+            val capturePlatformPart = body.substringAfter("name=\"capture_platform\"").substringBefore("\r\n--")
+            assertTrue(capturePlatformPart.endsWith("\r\n\r\nandroid"))
+            val uploadIdPart = body.substringAfter("name=\"client_upload_id\"").substringBefore("\r\n--")
+            assertTrue(uploadIdPart.endsWith("\r\n\r\n$uploadId"))
             assertTrue(body.contains("filename=\"selfie.jpg\""))
             assertTrue(body.contains("Content-Type: image/jpeg"))
         }
@@ -217,6 +234,7 @@ class ApiClientTests {
             }
             val body = server.takeRequest().body.readUtf8()
             assertFalse(body.contains("capture_role"))
+            assertFalse(body.contains("client_upload_id"))
             assertTrue(body.contains("proof_of_address.pdf"))
             server.enqueue(
                 MockResponse().setResponseCode(413).setBody("{\"error\":\"file too large\"}")
@@ -359,4 +377,53 @@ class ApiClientTests {
             job.cancelAndJoin()
             assertTrue(job.isCancelled)
         }
+
+    @Test
+    fun phoneChallengeUsesPhonePayloadAndSessionAuthorization() = runBlocking<Unit> {
+        respond("""{"challenge_id":"sms-1","expires_at":"2030-01-01T00:00:00Z"}""")
+        assertEquals("sms-1", client.requestContactCode(ContactChannel.PHONE, "+233200000000").challengeId)
+        server.takeRequest().also {
+            assertEquals("/api/contact/phone/request", it.path)
+            assertEquals("Bearer test-token", it.getHeader("Authorization"))
+            val body = CoreJson.parseToJsonElement(it.body.readUtf8()).jsonObject
+            assertEquals(setOf("phone"), body.keys)
+            assertEquals("+233200000000", body["phone"]!!.jsonPrimitive.content)
+        }
+        respond("""{"verified":true,"destination":"+233200000000"}""")
+        assertTrue(client.verifyContactCode(ContactChannel.PHONE, "sms-1", "012345").verified)
+        assertEquals("/api/contact/phone/verify", server.takeRequest().path)
+    }
+
+    @Test
+    fun contactEmailEndpointsUseHostedBearerTokenAndChallengeScope() = runBlocking<Unit> {
+        respond("""{"verified":false,"destination":""}""")
+        assertFalse(client.contactStatus(ContactChannel.EMAIL).verified)
+        assertEquals("/api/contact/email/status", server.takeRequest().path)
+
+        respond("""{"challenge_id":"challenge-1","expires_at":"2026-11-23T20:34:00Z"}""")
+        assertEquals("challenge-1", client.requestContactCode(ContactChannel.EMAIL, "ama@example.test").challengeId)
+        server.takeRequest().also {
+            assertEquals("/api/contact/email/request", it.path)
+            assertEquals("Bearer test-token", it.getHeader("Authorization"))
+            assertEquals("ama@example.test", CoreJson.parseToJsonElement(it.body.readUtf8()).jsonObject["email"]!!.jsonPrimitive.content)
+            assertNull(it.getHeader("X-API-Key"))
+        }
+
+        respond("""{"verified":true,"destination":"ama@example.test"}""")
+        assertTrue(client.verifyContactCode(ContactChannel.EMAIL, "challenge-1", "123456").verified)
+        server.takeRequest().also {
+            assertEquals("/api/contact/email/verify", it.path)
+            val body = CoreJson.parseToJsonElement(it.body.readUtf8()).jsonObject
+            assertEquals("challenge-1", body["challenge_id"]!!.jsonPrimitive.content)
+            assertEquals("123456", body["code"]!!.jsonPrimitive.content)
+        }
+
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":"too many contact codes; try later","code":"rate_limited"}"""))
+        try {
+            client.requestContactCode(ContactChannel.EMAIL, "ama@example.test")
+            fail("expected rate limit")
+        } catch (error: ApiException) {
+            assertEquals(429, error.status)
+        }
+    }
 }

@@ -3,6 +3,8 @@ package cc.identified.sdk.capture
 import android.graphics.Bitmap
 import cc.identified.sdk.R
 import cc.identified.sdk.capture.core.*
+import cc.identified.sdk.core.DocumentCaptureSource
+import cc.identified.sdk.core.CapturedPhoto
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceLandmark
 
@@ -21,7 +23,7 @@ internal data class CaptureFeedback(
     val timed: Boolean = false,
     val autoCapture: Boolean = false,
     val sourceAspect: Float? = null,
-    val completed: Map<String, ByteArray>? = null,
+    val completed: Map<String, CapturedPhoto>? = null,
     val documentPage: PageQuad? = null,
 )
 
@@ -34,7 +36,7 @@ internal class CaptureProcessor(
     private val pageGate = PageCaptureGate()
     private val challenge = TurnChallenge()
     private val light = SceneLight()
-    private val frames = linkedMapOf<String, ByteArray>()
+    private val frames = linkedMapOf<String, CapturedPhoto>()
     private var first: Double? = null
     private var lastLight = Double.NEGATIVE_INFINITY
     private var sawFace = false
@@ -123,7 +125,7 @@ internal class CaptureProcessor(
             for (step in TimedTurnFallback.captures) if (
                 elapsed >= step.at && frames[step.role] == null
             ) {
-                frames[step.role] = CameraPixels.still(bitmap, view, kind)
+                frames[step.role] = CapturedPhoto(CameraPixels.still(bitmap, view, kind), DocumentCaptureSource.MANUAL)
             }
             return CaptureFeedback(
                 hint =
@@ -147,7 +149,8 @@ internal class CaptureProcessor(
         val role = manualRole ?: update.capture
         role?.let {
             try {
-                frames[it] = CameraPixels.still(bitmap, view, kind)
+                val method = if (manualRole != null) DocumentCaptureSource.MANUAL else DocumentCaptureSource.AUTOMATIC
+                frames[it] = CapturedPhoto(CameraPixels.still(bitmap, view, kind), method)
                 challenge.didCapture(it, now)
             } catch (_: Exception) {
                 challenge.captureFailed()
@@ -195,7 +198,7 @@ internal class CaptureProcessor(
         val autoCapture = pageGate.observe(page, quality.ready, now)
         val hint = when {
             autoCapture -> R.string.identified_poa_hint_capturing
-            ready -> R.string.identified_poa_hint_steady
+            ready -> R.string.identified_poa_hint_hold
             quality.hint == DocumentHint.tooDark -> R.string.identified_poa_hint_dark
             quality.hint == DocumentHint.tooBright -> R.string.identified_poa_hint_bright
             quality.hint == DocumentHint.tooMuchGlare -> R.string.identified_poa_hint_glare

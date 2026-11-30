@@ -1,5 +1,7 @@
 package cc.identified.sdk.integration
 
+import cc.identified.sdk.core.CapturedPhoto
+
 import android.Manifest
 import android.app.Activity
 import android.content.ContextWrapper
@@ -114,7 +116,7 @@ class NativeCameraSmokeTest {
     @Test
     fun cameraXBackCameraCapturesAnInMemoryJpegAndDisposes() {
         CaptureOverrides.frames = null
-        var result: Map<String, ByteArray>? = null
+        var result: Map<String, CapturedPhoto>? = null
         var unavailable = false
         val shown = mutableStateOf(true)
         compose.setContent {
@@ -142,7 +144,7 @@ class NativeCameraSmokeTest {
         assertFalse("Emulator must expose a back camera for this acceptance test", unavailable)
         compose.onNodeWithContentDescription("Capture Test ID").performClick()
         compose.waitUntil(30_000) { result != null }
-        val bytes = result!!.getValue("image")
+        val bytes = result!!.getValue("image").bytes
         assertTrue(bytes.size > 100)
         val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         assertNotNull(image)

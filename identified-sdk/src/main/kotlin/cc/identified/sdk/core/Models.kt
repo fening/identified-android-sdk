@@ -1,5 +1,6 @@
 package cc.identified.sdk.core
 
+import java.util.Locale
 import kotlinx.serialization.*
 import kotlinx.serialization.json.*
 
@@ -37,12 +38,78 @@ internal data class HostedSession(
     @SerialName("identity_name_complete") val identityNameComplete: Boolean? = null,
     @SerialName("identity_details_complete") val identityDetailsComplete: Boolean? = null,
     @SerialName("id_details") val idDetails: IDDetails? = null,
+    @SerialName("app_installation_signal_scope") val appInstallationSignalScope: String? = null,
+    @SerialName("watchlist_monitoring_offered") val watchlistMonitoringOffered: Boolean = false,
+    @SerialName("watchlist_monitoring_enrolled") val watchlistMonitoringEnrolled: Boolean = false,
+    @SerialName("flow_template") val flowTemplate: FlowTemplate? = null,
 ) {
+    @Serializable
+    data class FlowTemplate(
+        val locale: String? = null,
+        val config: Config? = null,
+        val steps: List<String> = emptyList(),
+        @SerialName("risk_tier") val riskTier: String? = null,
+    ) {
+        @Serializable
+        data class Copy(
+            @SerialName("entry_title") val entryTitle: String? = null,
+            @SerialName("entry_body") val entryBody: String? = null,
+            @SerialName("checklist_title") val checklistTitle: String? = null,
+            @SerialName("checklist_body") val checklistBody: String? = null,
+            @SerialName("completion_title") val completionTitle: String? = null,
+            @SerialName("completion_body") val completionBody: String? = null,
+        )
+
+        @Serializable
+        data class Config(
+            @SerialName("checklist_mode") val checklistMode: String? = null,
+            @SerialName("checklist_risk_at_least") val checklistRiskAtLeast: String? = null,
+            @SerialName("ask_passport_issuer") val askPassportIssuer: Boolean = false,
+            @SerialName("allowed_passport_issuers") val allowedPassportIssuers: List<String> = emptyList(),
+            @SerialName("allow_id_photo_upload") val allowIdPhotoUpload: Boolean = false,
+            @SerialName("copy_locale") val copyLocale: String? = null,
+            val copy: Copy? = null,
+            @SerialName("localized_copy") val localizedCopy: Map<String, Copy> = emptyMap(),
+        )
+
+        val availableLocales: List<String>
+            get() = (listOf(config?.copyLocale ?: "en") + config?.localizedCopy.orEmpty().keys.sorted() + listOf("en", "fr")).distinct()
+
+        fun selectedLocale(preferredLanguages: List<String>): String {
+            val available = availableLocales
+            for (preference in listOfNotNull(locale) + preferredLanguages) {
+                var candidate = Locale.forLanguageTag(preference).toLanguageTag()
+                while (candidate.isNotEmpty()) {
+                    available.firstOrNull { it.equals(candidate, ignoreCase = true) }?.let { return it }
+                    candidate = candidate.substringBeforeLast("-", "")
+                }
+            }
+            return available.first()
+        }
+
+        fun message(locale: String, business: String, field: (Copy) -> String?): String? {
+            for (copy in listOfNotNull(config?.localizedCopy?.get(locale), config?.copy)) {
+                field(copy)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it.replace("{{business}}", business) }
+            }
+            return null
+        }
+
+        companion object {
+            fun showsCompletionCopy(status: String): Boolean = when (status) {
+                CaseStatus.submitted, CaseStatus.automatedReview, CaseStatus.inReview, CaseStatus.manualReview -> true
+                else -> false
+            }
+        }
+    }
+
     @Serializable
     data class IDDetails(
         val dob: String? = null,
         @SerialName("id_type") val idType: String? = null,
         @SerialName("id_number") val idNumber: String? = null,
+        @SerialName("passport_issuer") val passportIssuer: String? = null,
+        /** The ID's issuing country, an upper-case ISO alpha-2 code. */
+        @SerialName("id_country") val idCountry: String? = null,
     )
 
     @Serializable
@@ -85,6 +152,7 @@ internal data class VerificationCase(
     @SerialName("identity_outcome") val identityOutcome: String? = null,
     @SerialName("background_outcome") val backgroundOutcome: String? = null,
     @SerialName("submitted_at") val submittedAt: String? = null,
+    @SerialName("replacement_pending_documents") val replacementPendingDocuments: List<String> = emptyList(),
 )
 
 @Serializable
@@ -114,6 +182,15 @@ internal data class SubmitResult(
 )
 
 @Serializable
+internal data class ContactStatus(val verified: Boolean, val destination: String = "")
+
+@Serializable
+internal data class ContactChallenge(
+    @SerialName("challenge_id") val challengeId: String,
+    @SerialName("expires_at") val expiresAt: String,
+)
+
+@Serializable
 internal data class DigitalAddress(
     val code: String,
     val latitude: Double,
@@ -135,7 +212,12 @@ internal data class StatedAddress(
 )
 
 internal object ConsentVersion {
-    const val current = "2026-09-04"
+    const val current = "2026-11-23-native"
+
+    fun localized(language: String): String = if (language == "fr") "$current-fr" else current
+
+    fun forChecks(version: String, checks: List<String>): String =
+        if (CheckType.contactPhone in checks) "$version-phone" else version
 }
 
 internal object DocType {
@@ -144,6 +226,9 @@ internal object DocType {
     const val licenseBack = "license_back"
     const val selfie = "selfie"
     const val proofOfAddress = "proof_of_address"
+
+    fun isGovernmentIdPhoto(type: String): Boolean =
+        type == governmentId || type == licenseFront || type == licenseBack
 }
 
 internal object CheckType {
@@ -151,6 +236,8 @@ internal object CheckType {
     const val biometricLiveness = "biometric_liveness"
     const val biometricFaceMatch = "biometric_face_match"
     const val backgroundScreening = "background_screening"
+    const val contactEmail = "contact_email"
+    const val contactPhone = "contact_phone"
 }
 
 internal object CaseStatus {

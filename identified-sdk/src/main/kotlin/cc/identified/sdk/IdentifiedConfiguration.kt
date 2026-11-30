@@ -25,31 +25,33 @@ public data class Palette(
     public val warning: Long,
 ) : Parcelable {
     public companion object {
+        /** The hosted flow: a white page, tonal grey cards and one olive accent. */
         public val Light: Palette =
             Palette(
-                0xFFEF6D5B,
-                0xFF172A30,
-                0xFFFBFAF6,
+                0xFF5B7A31,
                 0xFFFFFFFF,
-                0xFF193A36,
-                0xFF56716B,
-                0xFFE2E8DF,
-                0xFFDC2626,
-                0xFF237F74,
-                0xFFD97706,
+                0xFFFFFFFF,
+                0xFFF6F6F6,
+                0xFF1B1C18,
+                0xFF5F6061,
+                0xFFCACACA,
+                0xFFB3261E,
+                0xFF3B6E1F,
+                0xFF855400,
             )
+        /** Used only when a host opts into DARK or SYSTEM; the default is light. */
         public val Dark: Palette =
             Palette(
-                0xFFEF6D5B,
-                0xFF172A30,
-                0xFF102A28,
-                0xFF193A36,
-                0xFFFBFAF6,
-                0xFF7A918C,
-                0xFF193A36,
-                0xFFF87171,
-                0xFF40A99A,
-                0xFFFBBF24,
+                0xFFA9C47F,
+                0xFF1B1C18,
+                0xFF121310,
+                0xFF1E1F1B,
+                0xFFF2F2EE,
+                0xFFB4B5AE,
+                0xFF45463F,
+                0xFFF2B8B5,
+                0xFF9CCB7A,
+                0xFFF0C06B,
             )
     }
 }
@@ -60,14 +62,18 @@ public enum class ColorSchemePreference {
     DARK,
 }
 
-/** ARGB colours, Android font-family name or font asset path, dimensions in dp. */
+/**
+ * ARGB colours, Android font-family name or font asset path, dimensions in dp. The defaults
+ * reproduce the hosted flow: white pages, light Figtree headings and olive pill buttons.
+ * [cornerRadius] shapes fields and cards; buttons are always pills.
+ */
 @Parcelize
 public data class Appearance(
     public val light: Palette = Palette.Light,
     public val dark: Palette = Palette.Dark,
     public val fontFamily: String? = null,
     public val headingFontFamily: String? = null,
-    public val cornerRadius: Float = 16f,
+    public val cornerRadius: Float = 8f,
     public val showsLockup: Boolean = true,
-    public val colorScheme: ColorSchemePreference = ColorSchemePreference.SYSTEM,
+    public val colorScheme: ColorSchemePreference = ColorSchemePreference.LIGHT,
 ) : Parcelable

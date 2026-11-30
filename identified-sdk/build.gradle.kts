@@ -11,7 +11,7 @@ plugins {
 // release must match `version`. `cc.identified` is the Central Portal namespace verified through
 // the identified.cc DNS TXT record. JitPack ignores `group` and serves com.github.fening instead.
 group = "cc.identified"
-version = "0.1.1"
+version = "0.2.0"
 android {
     namespace = "cc.identified.sdk"
     compileSdk = 36
@@ -112,11 +112,8 @@ publishing {
     }
 }
 
-// Signing is opt-in so JitPack and `publishToMavenLocal` keep working without keys.
-// Enable with `-Psigning.gnupg.keyName=<key id>` (or the same line in ~/.gradle/gradle.properties).
-// Signs through the local gpg agent, so the passphrase is only ever typed into pinentry.
-val signingKeyName = providers.gradleProperty("signing.gnupg.keyName")
-if (signingKeyName.isPresent) {
+// Local and JitPack builds can run without a signing key.
+if (!providers.gradleProperty("signing.gnupg.keyName").orNull.isNullOrBlank()) {
     signing {
         useGpgCmd()
         sign(publishing.publications["release"])

@@ -8,6 +8,8 @@ internal enum class FlowScreen {
     DOCUMENTS,
     SELFIE,
     PROOF_OF_ADDRESS,
+    CONTACT_EMAIL,
+    CONTACT_PHONE,
     REVIEW,
 }
 
@@ -26,11 +28,15 @@ internal sealed interface Destination {
 
     data object IdDetails : Destination
 
-    data class Documents(val startAt: String? = null) : Destination
+    data class Documents(val startAt: String? = null, val openCamera: Boolean = false) : Destination
 
     data object Selfie : Destination
 
     data object ProofOfAddress : Destination
+
+    data object ContactEmail : Destination
+
+    data object ContactPhone : Destination
 
     data object Review : Destination
 
@@ -57,6 +63,7 @@ internal data class StepPosition(val step: Int, val total: Int)
 
 internal object FlowRules {
     fun hasDocument(c: VerificationCase, key: String): Boolean {
+        if (key in c.replacementPendingDocuments) return false
         val docs =
             c.documents.filter {
                 it.docType == key && it.superseded != true && it.status != "rejected"
@@ -87,7 +94,7 @@ internal object FlowRules {
 
     fun collectsName(session: HostedSession) = session.collectName != false
 
-    fun screens(requiredDocuments: List<String>, collectName: Boolean): List<FlowScreen> =
+    fun screens(requiredDocuments: List<String>, collectName: Boolean, requiredChecks: List<String> = emptyList()): List<FlowScreen> =
         buildList {
             if (collectName) add(FlowScreen.YOUR_NAME)
             add(FlowScreen.ID_DETAILS)
@@ -95,6 +102,7 @@ internal object FlowRules {
                 add(FlowScreen.DOCUMENTS)
             if (DocType.selfie in requiredDocuments) add(FlowScreen.SELFIE)
             if (DocType.proofOfAddress in requiredDocuments) add(FlowScreen.PROOF_OF_ADDRESS)
+            addAll(ContactChannel.required(requiredChecks).map { it.screen })
             add(FlowScreen.REVIEW)
         }
 
@@ -102,8 +110,9 @@ internal object FlowRules {
         screen: FlowScreen,
         requiredDocuments: List<String>,
         collectName: Boolean,
+        requiredChecks: List<String> = emptyList(),
     ): StepPosition {
-        val all = screens(requiredDocuments, collectName)
+        val all = screens(requiredDocuments, collectName, requiredChecks)
         return StepPosition((all.indexOf(screen) + 1).coerceAtLeast(1), all.size)
     }
 }
@@ -141,6 +150,31 @@ internal object FlowRouting {
         if (launchHadCase || caseStatus == CaseStatus.changesRequested) NavigationMode.RESUME
         else NavigationMode.FIRST_RUN
 
+    fun firstStepAfterConsent(caseStatus: String, session: HostedSession, mode: NavigationMode): Destination {
+        // Saved and corrective cases use the checklist to recover their progress.
+        if (mode == NavigationMode.RESUME || caseStatus !in intakeStatuses ||
+            caseStatus == CaseStatus.changesRequested || showsIntroChecklist(session)
+        ) return Destination.Checklist
+        return guarded(Destination.YourName, session)
+    }
+
+    private val riskRank = mapOf("low" to 1, "medium" to 2, "high" to 3)
+
+    private fun showsIntroChecklist(session: HostedSession): Boolean {
+        val template = session.flowTemplate
+        if (template != null && template.steps.isNotEmpty()) return "checklist" in template.steps
+        return when (template?.config?.checklistMode) {
+            "never" -> false
+            "multiple" -> FlowRules.orderedCaptureSteps(session.requiredDocuments).size > 1
+            "risk" -> {
+                val tier = riskRank[template.riskTier ?: "low"] ?: 0
+                val threshold = riskRank[template.config?.checklistRiskAtLeast ?: "high"] ?: Int.MAX_VALUE
+                tier >= threshold
+            }
+            else -> true
+        }
+    }
+
     fun consentScopes(session: HostedSession): List<String> = buildList {
         add("identity")
         if (
@@ -174,11 +208,22 @@ internal object FlowRouting {
         } else if (FlowRules.checklist(c, steps).none { it.complete })
             return guarded(Destination.YourName, session)
         return when (val next = FlowRules.nextIncompleteStep(c, steps)) {
-            null -> Destination.Review
+            null -> ContactChannel.required(session.requiredChecks).firstOrNull()?.route ?: Destination.Review
             DocType.selfie -> Destination.Selfie
             DocType.proofOfAddress -> Destination.ProofOfAddress
-            else -> Destination.Documents(next)
+            else -> Destination.Documents(
+                startAt = next,
+                openCamera = session.caseId == c.id && session.consentRecorded == true &&
+                    c.status != CaseStatus.changesRequested && DocType.isGovernmentIdPhoto(next) &&
+                    session.flowTemplate?.config?.allowIdPhotoUpload != true,
+            )
         }
+    }
+
+    fun cameraDocumentAfterIdDetails(session: HostedSession, mode: NavigationMode): String? {
+        if (mode != NavigationMode.FIRST_RUN || session.flowTemplate?.config?.allowIdPhotoUpload == true) return null
+        return FlowRules.documentSteps(session.requiredDocuments, CapturePhase.DOCUMENTS)
+            .firstOrNull()?.takeIf(DocType::isGovernmentIdPhoto)
     }
 
     fun guarded(destination: Destination, session: HostedSession): Destination =
@@ -201,7 +246,7 @@ internal object FlowRouting {
     ): Destination {
         if (screen == FlowScreen.REVIEW) return Destination.Status
         if (mode == NavigationMode.RESUME) return Destination.Checklist
-        val all = FlowRules.screens(session.requiredDocuments, FlowRules.collectsName(session))
+        val all = FlowRules.screens(session.requiredDocuments, FlowRules.collectsName(session), session.requiredChecks)
         val index = all.indexOf(screen)
         if (index < 0 || index + 1 >= all.size) return Destination.Review
         return guarded(
@@ -211,6 +256,8 @@ internal object FlowRouting {
                 FlowScreen.DOCUMENTS -> Destination.Documents()
                 FlowScreen.SELFIE -> Destination.Selfie
                 FlowScreen.PROOF_OF_ADDRESS -> Destination.ProofOfAddress
+                FlowScreen.CONTACT_EMAIL -> Destination.ContactEmail
+                FlowScreen.CONTACT_PHONE -> Destination.ContactPhone
                 FlowScreen.REVIEW -> Destination.Review
             },
             session,
