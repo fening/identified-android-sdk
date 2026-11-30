@@ -1,6 +1,9 @@
 package cc.identified.sdk.ui
 
+import android.content.Context
+import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
+import java.util.Locale
 import cc.identified.sdk.core.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,7 +46,7 @@ class ConsentContentTest {
             sections[0].body,
         )
         assertEquals(
-            "Your information is kept in line with Acme’s policy and applicable law, then deleted.",
+            "Your ID images and selfies are scheduled for deletion after one year, and the rest of the finished record after five years. The business that asked you to verify may choose shorter periods. Background deletion may run later than the scheduled date.",
             sections[5].body,
         )
         assertEquals("identity and biometric data", ConsentContent.agreedData(session(), copy))
@@ -79,7 +82,7 @@ class ConsentContentTest {
                 copy.text("consent.agree.suffix", ConsentContent.agreedData(session(), copy)),
         )
         assertEquals(
-            "Terms in force for this session: version 2026-09-04. If they change, the version recorded against your session stays the one you agreed to.",
+            "Terms in force for this session: version 2026-11-23-native. If they change, the version recorded against your session stays the one you agreed to.",
             copy.text("terms.7.p3", ConsentVersion.current),
         )
         assertEquals("Case ID: ", copy.text("status.case_id"))
@@ -102,8 +105,24 @@ class ConsentContentTest {
             sections.any { it.title == "Biometric data" || it.title == "Background screening" }
         )
         assertEquals(
-            "Your information is kept in line with this business’s policy and applicable law, then deleted.",
+            "Your ID images and selfies are scheduled for deletion after one year, and the rest of the finished record after five years. The business that asked you to verify may choose shorter periods. Background deletion may run later than the scheduled date.",
             sections.first { it.title == "Retention" }.body,
         )
+    }
+
+    @Test
+    fun localizedResourcesUseFrenchCopyAndConsentVersion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val french = Copy(context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            setLocale(Locale.CANADA_FRENCH)
+        }))
+        assertEquals("fr", french.language)
+        assertEquals("2026-11-23-native-fr", french.consentVersion)
+        assertEquals("Étape 2 sur 5", french.text("flow.step", 2, 5))
+        assertEquals("Permis de conduire", french.idType("drivers_license"))
+        assertEquals("Relevé bancaire", french.proofType("bank_statement", "Bank statement", "English").first)
+        val session = session().copy(requiredChecks = listOf(CheckType.contactEmail))
+        assertTrue(ConsentContent.sections(session, french).any { it.title == "Vérification de l’adresse e-mail" })
+        assertFalse(ConsentContent.sections(session(), french).any { it.title == "Vérification de l’adresse e-mail" })
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.DateFormat
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -54,6 +55,11 @@ internal class DobDates(today: String = format(System.currentTimeMillis())) {
         }
 
         fun format(utcMillis: Long): String = formatter().format(Date(utcMillis))
+
+        fun display(utcMillis: Long, locale: Locale): String =
+            DateFormat.getDateInstance(DateFormat.MEDIUM, locale)
+                .apply { timeZone = TimeZone.getTimeZone("UTC") }
+                .format(Date(utcMillis))
     }
 }
 
@@ -88,7 +94,7 @@ internal fun DobPicker(value: String, onSelected: (String) -> Unit, onDismiss: (
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Text(
-                    c.text("id.dob").uppercase(Locale.getDefault()),
+                    c.text("id.dob").uppercase(c.locale),
                     style =
                         MaterialTheme.typography.bodySmall.copy(
                             fontSize = 13.sp,
@@ -98,12 +104,8 @@ internal fun DobPicker(value: String, onSelected: (String) -> Unit, onDismiss: (
                 )
                 val selectedDate = picker.selectedDateMillis
                 Text(
-                    remember(selectedDate) {
-                        selectedDate?.let { millis ->
-                            java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
-                                .apply { timeZone = TimeZone.getTimeZone("UTC") }
-                                .format(Date(millis))
-                        } ?: value
+                    remember(selectedDate, c.locale, value) {
+                        selectedDate?.let { DobDates.display(it, c.locale) } ?: value
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = primaryText,

@@ -3,6 +3,7 @@ package cc.identified.sdk.core
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.MissingResourceException
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.*
 
@@ -29,21 +30,53 @@ internal data class IDTypeOption(val key: String, val label: String)
 
 internal object IDDetailsInput {
     const val nationalID = "national_id"
+    const val passport = "passport"
+    const val otherPassportIssuer = "other"
     val catalogue =
         listOf(
             IDTypeOption(nationalID, "Ghana Card"),
-            IDTypeOption("passport", "Passport"),
+            IDTypeOption(passport, "Passport"),
             IDTypeOption("drivers_license", "Driver's License"),
+            IDTypeOption("state_id", "State ID"),
+            IDTypeOption("permanent_resident_card", "Permanent Resident Card"),
+            IDTypeOption("work_permit", "Work Permit"),
         )
+    private val faceMatchOnly = setOf("state_id", "permanent_resident_card", "work_permit")
+
+    fun passportIssuerOptions(session: HostedSession?, idType: String): List<String> {
+        val config = session?.flowTemplate?.config
+        if (idType != passport || config?.askPassportIssuer != true || config.allowedPassportIssuers.isEmpty())
+            return emptyList()
+        return config.allowedPassportIssuers + otherPassportIssuer
+    }
+
+    private val regionsByIssuer by lazy {
+        Locale.getISOCountries().mapNotNull { region ->
+            val locale = Locale.Builder().setRegion(region).build()
+            try {
+                locale.isO3Country to locale
+            } catch (_: MissingResourceException) {
+                null
+            }
+        }.toMap()
+    }
+
+    fun passportIssuerName(code: String, locale: Locale): String =
+        regionsByIssuer[code]?.getDisplayCountry(locale)?.takeIf { it.isNotEmpty() } ?: code
 
     enum class Problem {
         MISSING_DATE_OF_BIRTH,
         MISSING_TYPE,
         INVALID_GHANA_CARD,
+        /** A national ID number that does not fit its country's known format. */
+        INVALID_NATIONAL_NUMBER,
     }
 
-    fun options(allowed: List<String>) =
-        if (allowed.isEmpty()) catalogue else catalogue.filter { it.key in allowed }
+    fun options(allowed: List<String>, requiredChecks: List<String> = emptyList()) =
+        catalogue.filter {
+            (allowed.isEmpty() || it.key in allowed) &&
+                (CheckType.biometricFaceMatch in requiredChecks || it.key !in faceMatchOnly)
+        }
 
     fun label(key: String) =
         catalogue.firstOrNull { it.key == key }?.label
@@ -54,13 +87,29 @@ internal object IDDetailsInput {
     fun isValidGhanaCard(value: String) =
         Regex("^GHA-[0-9]{9}-[0-9A-Za-z]$", RegexOption.IGNORE_CASE).matches(value.trim())
 
-    fun validate(dob: Date?, idType: String?, idNumber: String): Problem? =
+    /** [country] null is Ghana, as it is on the backend. */
+    fun validate(dob: Date?, idType: String?, idNumber: String, country: String? = null): Problem? =
         when {
             dob == null -> Problem.MISSING_DATE_OF_BIRTH
             idType.isNullOrEmpty() -> Problem.MISSING_TYPE
-            idType == nationalID && !isValidGhanaCard(idNumber) -> Problem.INVALID_GHANA_CARD
-            else -> null
+            else -> numberProblem(idType, idNumber, country)
         }
+
+    /** The number check alone, for a type already chosen. */
+    fun numberProblem(idType: String, idNumber: String, country: String?): Problem? {
+        if (idType != nationalID) return null
+        val issuer = IdCountries.country(country)
+        return when {
+            issuer.code == IdCountries.defaultCode ->
+                if (isValidGhanaCard(idNumber)) null else Problem.INVALID_GHANA_CARD
+            IdCountries.isValidNationalNumber(idNumber, issuer) -> null
+            else -> Problem.INVALID_NATIONAL_NUMBER
+        }
+    }
+
+    /** `id_type_display`: the country's own name for its national ID, else the catalogue label. */
+    fun label(key: String, country: String?): String =
+        if (key == nationalID && country != null) IdCountries.country(country).nationalId.label else label(key)
 
     fun dobString(date: Date): String =
         Calendar.getInstance().run {
@@ -164,7 +213,14 @@ internal object MetadataPatch {
             }
         )
 
-    fun idDetails(dob: String, idType: String, idNumber: String, idTypeDisplay: String) =
+    fun idDetails(
+        dob: String,
+        idType: String,
+        idNumber: String,
+        idTypeDisplay: String,
+        passportIssuer: String? = null,
+        idCountry: String? = null,
+    ) =
         patch(
             buildJsonObject {
                 put("dob", dob)
@@ -172,6 +228,9 @@ internal object MetadataPatch {
                 put("id_number", idNumber)
                 put("id_type_display", idTypeDisplay)
                 put("id_type_other", "")
+                if (idType == IDDetailsInput.passport && passportIssuer != null) put("passport_issuer", passportIssuer)
+                // The issuing country, as the web sends it (upper-case ISO alpha-2).
+                if (idCountry != null) put("id_country", idCountry)
             }
         )
 

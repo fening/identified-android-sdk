@@ -1,5 +1,7 @@
 package cc.identified.sdk.capture
 
+import cc.identified.sdk.core.DocumentCaptureSource
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -87,7 +89,8 @@ class CameraPixelsTest {
         assertTrue(Color.green(face.getPixel(10, face.height / 2)) < 30)
         assertTrue(Color.green(face.getPixel(face.width - 10, face.height / 2)) > 220)
         val rect = requireNotNull(cc.identified.sdk.capture.core.CaptureGeometry.selfieCaptureRect(PixelSize(600.0, 1000.0), view))
-        assertEquals(400.0, rect.midY, .001)
+        // The fitted guide is centered in the source image.
+        assertEquals(500.0, rect.midY, .001)
         bitmap.recycle()
         cardImage.recycle()
         face.recycle()
@@ -108,7 +111,9 @@ class CameraPixelsTest {
         assertNull(processor.process(bitmap, view, 23.3).completed)
         val output = processor.process(bitmap, view, 26.0).completed!!
         assertEquals(setOf("left", "center", "right"), output.keys)
-        output.values.forEach { jpeg ->
+        output.values.forEach { photo ->
+            assertEquals(DocumentCaptureSource.MANUAL, photo.method)
+            val jpeg = photo.bytes
             val image = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
             assertNotNull(image)
             assertEquals(300, image.width)
@@ -195,7 +200,7 @@ class CameraPixelsTest {
         try {
             val processor = CaptureProcessor(CaptureKind.SELFIE)
             val view = PixelSize(300.0, 1000.0)
-            val good = observation(PixelRect(90.0, 90.0, 120.0, 120.0))
+            val good = observation(PixelRect(90.0, 190.0, 120.0, 120.0))
             // Aspect fill would halve the source width and reject this as too near.
             assertEquals(cc.identified.sdk.capture.core.TurnStatus.hold,
                 processor.processObserved(bitmap, view, 0.0, good).status)
@@ -244,7 +249,8 @@ class CameraPixelsTest {
             processor.startTimed(6.0)
             val captures = requireNotNull(processor.process(bitmap, view, 12.0).completed)
             assertEquals(setOf("left", "center", "right"), captures.keys)
-            for (bytes in captures.values) {
+            for (photo in captures.values) {
+                val bytes = photo.bytes
                 val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 try {
                     assertEquals(300, image.width)

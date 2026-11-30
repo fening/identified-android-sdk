@@ -135,6 +135,32 @@ class CapturePresentationTest {
         }
     }
 
+    @Test fun cardGuideMasksOutsideInBothSchemesAndPreservesThePhoto() {
+        val scheme = mutableStateOf(ColorSchemePreference.LIGHT)
+        val feed = Color(0xff3366cc)
+        compose.setContent {
+            IdentifiedTheme(Appearance(colorScheme = scheme.value)) {
+                CameraStage(CaptureKind.CARD, CaptureFeedback(), showFeedback = false) {
+                    Box(Modifier.fillMaxSize().background(feed))
+                }
+            }
+        }
+        awaitSnapshotWindow()
+        for (preference in listOf(ColorSchemePreference.LIGHT, ColorSchemePreference.DARK)) {
+            compose.runOnIdle { scheme.value = preference }
+            val stage = compose.onNodeWithTag("camera-stage").captureToImage().asAndroidBitmap()
+            val inside = stage.getPixel(stage.width / 2, stage.height / 2)
+            val outside = stage.getPixel(10, 10)
+            assertEquals(android.graphics.Color.rgb(51, 102, 204), inside)
+            val expectedMask = if (preference == ColorSchemePreference.LIGHT) {
+                android.graphics.Color.WHITE
+            } else {
+                android.graphics.Color.rgb(9, 9, 11)
+            }
+            assertEquals(expectedMask, outside)
+        }
+    }
+
     @Test fun stageScreenshotsUseLiveOverlayWithoutCameraOrOverride() {
         val scene = mutableStateOf(CaptureFeedback())
         val kind = mutableStateOf(CaptureKind.SELFIE)
@@ -406,32 +432,20 @@ class CapturePresentationTest {
         assertTrue(CameraPresentation(left.feedback.copy(phase=TurnPhase.right)).leftDone)
     }
     @Test fun selfieMaskHidesTheFeedOutsideTheCircle() {
-        val kind=mutableStateOf(CaptureKind.SELFIE)
         compose.setContent {
             IdentifiedTheme(Appearance()) {
-                CameraStage(kind.value,CaptureFeedback()) {
+                CameraStage(CaptureKind.SELFIE, CaptureFeedback()) {
                     Box(Modifier.fillMaxSize().background(Color(0xff40c080)))
                 }
             }
         }
         awaitSnapshotWindow()
-        for (value in listOf(CaptureKind.SELFIE,CaptureKind.CARD)) {
-            compose.runOnIdle { kind.value=value }
-            compose.waitForIdle()
-            val image=compose.onNodeWithTag("camera-stage").captureToImage().asAndroidBitmap()
-            val pixel=image.getPixel((image.width*.03f).toInt(),(image.height*.4f).toInt())
-            if (value == CaptureKind.SELFIE) {
-                assertEquals(android.graphics.Color.BLACK, pixel)
-                val centerY = CaptureGeometry.selfieCenterY(
-                    PixelSize(image.width.toDouble(), image.height.toDouble()), 0.75)
-                val inside = image.getPixel(image.width / 2, centerY.toInt())
-                assertTrue("Camera feed is visible inside the circle", android.graphics.Color.green(inside) > 120)
-                continue
-            }
-            assertTrue("$value outside-guide red remains visible",android.graphics.Color.red(pixel) in 52..62)
-            assertTrue("$value outside-guide green remains visible",android.graphics.Color.green(pixel) in 163..175)
-            assertTrue("$value outside-guide blue remains visible",android.graphics.Color.blue(pixel) in 106..119)
-        }
+        val image = compose.onNodeWithTag("camera-stage").captureToImage().asAndroidBitmap()
+        val pixel = image.getPixel((image.width * .03f).toInt(), (image.height * .4f).toInt())
+        assertEquals(android.graphics.Color.BLACK, pixel)
+        val centerY = CaptureGeometry.selfieCenterY(PixelSize(image.width.toDouble(), image.height.toDouble()), 0.75)
+        val inside = image.getPixel(image.width / 2, centerY.toInt())
+        assertTrue("Camera feed is visible inside the circle", android.graphics.Color.green(inside) > 120)
     }
 
 }

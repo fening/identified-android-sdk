@@ -13,6 +13,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import cc.identified.sdk.capture.CaptureOverrides
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.mockwebserver.Dispatcher
@@ -52,7 +53,7 @@ class HostedUiScreenshotTest {
         compose.onNode(matcher).performClick()
     }
 
-    private fun launch(scene: String, scheme: String) {
+    private fun launch(scene: String, scheme: String, stopAtChecklist: Boolean = false) {
         fixture = ScreenshotBackend(scene)
         server = MockWebServer().apply { dispatcher = fixture; start() }
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -69,13 +70,25 @@ class HostedUiScreenshotTest {
         } else if (scene != "status") {
             awaitNode(hasText("Continue verification"))
             tapContinue()
-            awaitNode(hasText("Continue") and isEnabled())
-            if (scene != "checklist") tapContinue()
+            awaitNode(hasTestTag("identified-continue") and isEnabled())
+            if (stopAtChecklist) return
+            if (scene == "documents") {
+                val previous = CaptureOverrides.frames
+                CaptureOverrides.frames = { emptyMap() }
+                try {
+                    tapContinue()
+                    awaitNode(hasText("Capture test frame"))
+                    compose.onNodeWithText("Back").performClick()
+                    awaitNode(hasTestTag("identified-open-camera"))
+                } finally {
+                    CaptureOverrides.frames = previous
+                }
+            } else if (scene != "checklist") tapContinue()
         }
         val title = mapOf(
             "entry" to "Verify your identity", "consent" to "Consent & privacy",
             "checklist" to "Verify your identity", "name" to "Your name", "id" to "Your ID details",
-            "documents" to "Front of ID", "selfie" to "Liveness check",
+            "documents" to "Front of ID", "selfie" to "Let’s make sure it’s you",
             "address" to "Proof of address", "review" to "Review & submit", "status" to "Manual review required"
         ).getValue(scene)
         awaitNode(hasText(title))
@@ -110,9 +123,54 @@ class HostedUiScreenshotTest {
             }
         } finally { bitmap.recycle() }
         if (scene == "documents" || scene == "selfie") {
-            // The inline action must stay reachable on compact screens with enlarged text.
-            compose.onNodeWithText("Open camera").performScrollTo().assertIsDisplayed()
+            // The footer keeps the action reachable on compact screens with enlarged text.
+            compose.onNodeWithTag("identified-open-camera").assertIsDisplayed()
         }
+    }
+
+    @Test fun checklistPhotographsNextIDSideInOneTap() {
+        val previous = CaptureOverrides.frames
+        CaptureOverrides.frames = { emptyMap() }
+        try {
+            launch("documents-back", "light", stopAtChecklist = true)
+            compose.onNodeWithText("Photograph back of ID").performClick()
+            awaitNode(hasText("Capture test frame"))
+            compose.onNodeWithTag("identified-open-camera").assertDoesNotExist()
+            scenario!!.recreate()
+            awaitNode(hasTestTag("identified-open-camera"))
+            compose.onNodeWithText("Back of ID").assertIsDisplayed()
+            compose.onNodeWithText("Capture test frame").assertDoesNotExist()
+            pressBack()
+            awaitNode(hasText("Photograph back of ID") and isEnabled())
+        } finally {
+            CaptureOverrides.frames = previous
+        }
+        assertTrue(fixture.unexpected.isEmpty())
+    }
+
+    @Test fun checklistOffersFileChoiceWithoutOpeningTheCamera() {
+        launch("documents-upload", "light", stopAtChecklist = true)
+        compose.onNodeWithText("Continue").performClick()
+        awaitNode(hasText("Upload an ID photo"))
+        compose.onNodeWithTag("identified-open-camera").assertIsDisplayed()
+        compose.onNodeWithText("Capture test frame").assertDoesNotExist()
+        assertTrue(fixture.unexpected.isEmpty())
+    }
+
+    @Test fun checklistTapRequestsCameraPermission() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        org.junit.Assume.assumeTrue(
+            context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                android.content.pm.PackageManager.PERMISSION_DENIED,
+        )
+        fun permissionPromptVisible() =
+            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.endsWith(".permissioncontroller") == true
+
+        launch("documents", "light", stopAtChecklist = true)
+        assertFalse(permissionPromptVisible())
+        compose.onNodeWithText("Photograph front of ID").performClick()
+        compose.waitUntil(10_000) { permissionPromptVisible() }
     }
 
     /** Explicit human comparison only. Production capture protection is unchanged. */
@@ -129,7 +187,7 @@ class HostedUiScreenshotTest {
             @Suppress("DEPRECATION")
             it.setTaskDescription(android.app.ActivityManager.TaskDescription("Identified camera test"))
         }
-        compose.onNodeWithText("Open camera").performScrollTo().performClick()
+        compose.onNodeWithText("Get started").performScrollTo().performClick()
         awaitNode(hasTestTag("camera-stage"))
         val marker=File(instrumentation.targetContext.externalMediaDirs.first { it != null },"manual-camera-ready")
         marker.writeText("ready")
@@ -213,9 +271,20 @@ private class ScreenshotBackend(private val scene: String) : Dispatcher() {
     override fun dispatch(request: RecordedRequest): MockResponse {
         requests += request
         val path = request.requestUrl!!.encodedPath
+        val baseScene = if (scene in setOf("documents-back", "documents-upload")) "documents" else scene
         val body = when (path) {
-            "/api/v1/sessions/current" -> sessions[scene]
-            "/api/verification/cases/ui-case" -> cases[scene]
+            "/api/v1/sessions/current" -> sessions[baseScene]?.let {
+                if (scene == "documents-upload") it.replace(
+                    """"consent_recorded":true""",
+                    """"consent_recorded":true,"flow_template":{"version":1,"config":{"allow_id_photo_upload":true}}""",
+                ) else it
+            }
+            "/api/verification/cases/ui-case" -> cases[baseScene]?.let {
+                if (scene == "documents-back") it.replace(
+                    """"documents":[]""",
+                    """"documents":[{"id":"license_front","doc_type":"license_front","status":"uploaded"}]""",
+                ) else it
+            }
             else -> null
         }
         if (request.method == "GET" && request.getHeader("Authorization") == "Bearer ui-$scene" && body != null)

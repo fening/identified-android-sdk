@@ -15,22 +15,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cc.identified.sdk.*
 import cc.identified.sdk.R
+import cc.identified.sdk.core.IdCountries
 
 internal val LocalAppearance = staticCompositionLocalOf { Appearance() }
 internal val LocalPalette = staticCompositionLocalOf { Appearance().light }
 internal val LocalCopy = staticCompositionLocalOf<Copy> { error("No copy context") }
+/** The issuing country the ID screen is showing, for its error copy. */
+internal val LocalIdCountry = compositionLocalOf { IdCountries.country(null) }
+
+/** The bundled Figtree faces, renamed internally so they never collide with a host's. */
+internal val figtree: FontFamily =
+    FontFamily(
+        Font(R.font.identified_figtree_light, FontWeight.Light),
+        Font(R.font.identified_figtree_regular, FontWeight.Normal),
+        Font(R.font.identified_figtree_medium, FontWeight.Medium),
+        Font(R.font.identified_figtree_semibold, FontWeight.SemiBold),
+        Font(R.font.identified_figtree_bold, FontWeight.Bold),
+    )
 
 @Composable
 internal fun font(name: String?): FontFamily {
     val context = LocalContext.current
     return remember(context, name) {
         if (name == null)
-            FontFamily(
-                Font(R.font.identified_dm_sans_regular, FontWeight.Normal),
-                Font(R.font.identified_dm_sans_medium, FontWeight.Medium),
-                Font(R.font.identified_dm_sans_semibold, FontWeight.SemiBold),
-                Font(R.font.identified_dm_sans_bold, FontWeight.Bold),
-            )
+            figtree
         else {
             val face =
                 if (name.contains('/') || name.endsWith(".ttf") || name.endsWith(".otf"))
@@ -81,12 +89,7 @@ internal fun IdentifiedTheme(appearance: Appearance, content: @Composable () -> 
         )
     val body = font(appearance.fontFamily)
     val heading =
-        if (appearance.headingFontFamily == null && appearance.fontFamily == null)
-            FontFamily(
-                Font(R.font.identified_outfit_medium, FontWeight.Medium),
-                Font(R.font.identified_outfit_semibold, FontWeight.SemiBold),
-                Font(R.font.identified_outfit_bold, FontWeight.Bold),
-            )
+        if (appearance.headingFontFamily == null && appearance.fontFamily == null) figtree
         else font(appearance.headingFontFamily ?: appearance.fontFamily)
     val defaults = Typography()
     val radius = RoundedCornerShape(appearance.cornerRadius.coerceAtLeast(0f).dp)
@@ -102,31 +105,32 @@ internal fun IdentifiedTheme(appearance: Appearance, content: @Composable () -> 
                     headlineMedium = defaults.headlineMedium.copy(fontFamily = heading),
                     headlineSmall = defaults.headlineSmall.copy(fontFamily = heading),
                     bodyLarge = TextStyle(fontFamily = body, fontSize = 16.sp, lineHeight = 26.sp),
-                    bodyMedium = TextStyle(fontFamily = body, fontSize = 15.sp, lineHeight = 24.sp),
+                    bodyMedium = TextStyle(fontFamily = body, fontSize = 15.sp, lineHeight = 22.sp),
                     bodySmall = TextStyle(fontFamily = body, fontSize = 13.sp, lineHeight = 21.sp),
                     labelLarge =
                         TextStyle(
                             fontFamily = body,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
                     labelMedium = defaults.labelMedium.copy(fontFamily = body),
                     labelSmall = defaults.labelSmall.copy(fontFamily = body),
                     titleSmall = defaults.titleSmall.copy(fontFamily = heading),
+                    // Large, light headings, as on the web.
                     titleLarge =
                         TextStyle(
                             fontFamily = heading,
-                            fontSize = 30.sp,
-                            lineHeight = 35.sp,
-                            letterSpacing = (-0.6).sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 25.sp,
+                            lineHeight = 31.sp,
+                            letterSpacing = (-0.1).sp,
+                            fontWeight = FontWeight.Normal,
                         ),
                     titleMedium =
                         TextStyle(
                             fontFamily = heading,
-                            fontSize = 22.sp,
-                            lineHeight = 27.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 21.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Normal,
                         ),
                 ),
             shapes = Shapes(small = radius, medium = radius, large = radius),

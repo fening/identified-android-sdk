@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cc.identified.sdk.*
 import cc.identified.sdk.core.*
+import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +16,22 @@ internal interface FlowApi {
 
     suspend fun saveMetadata(patch: JsonObject)
 
-    suspend fun recordConsent(scopes: List<String>)
+    suspend fun recordConsent(scopes: List<String>, version: String = ConsentVersion.current)
+
+    suspend fun recordWatchlistMonitoringConsent(language: String): Unit = error("Monitoring consent API unavailable")
+
+    suspend fun withdrawWatchlistMonitoringConsent(): Unit = error("Monitoring consent API unavailable")
+
+    suspend fun recordInstallationRecognition(token: String, language: String): Unit =
+        error("Recognition API unavailable")
+
+    suspend fun removeInstallationRecognition(): Unit = error("Recognition API unavailable")
+
+    suspend fun contactStatus(channel: ContactChannel): ContactStatus = error("Contact API unavailable")
+
+    suspend fun requestContactCode(channel: ContactChannel, destination: String): ContactChallenge = error("Contact API unavailable")
+
+    suspend fun verifyContactCode(channel: ContactChannel, challengeId: String, code: String): ContactStatus = error("Contact API unavailable")
 
     suspend fun getOrCreateCase(session: HostedSession): VerificationCase
 
@@ -27,6 +43,8 @@ internal interface FlowApi {
         role: String?,
         data: ByteArray,
         mime: String,
+        captureMethod: DocumentCaptureSource? = null,
+        uploadId: UUID? = null,
     )
 
     suspend fun runBiometricCheck(id: String)
@@ -45,9 +63,25 @@ internal class ClientFlowApi(private val client: ApiClient) : FlowApi {
         client.saveMetadata(patch)
     }
 
-    override suspend fun recordConsent(scopes: List<String>) {
-        client.recordConsent(scopes)
+    override suspend fun recordConsent(scopes: List<String>, version: String) {
+        client.recordConsent(scopes, version)
     }
+
+    override suspend fun recordWatchlistMonitoringConsent(language: String) = client.recordWatchlistMonitoringConsent(language)
+
+    override suspend fun withdrawWatchlistMonitoringConsent() = client.withdrawWatchlistMonitoringConsent()
+
+    override suspend fun recordInstallationRecognition(token: String, language: String) =
+        client.recordInstallationRecognition(token, language)
+
+    override suspend fun removeInstallationRecognition() = client.removeInstallationRecognition()
+
+    override suspend fun contactStatus(channel: ContactChannel) = client.contactStatus(channel)
+
+    override suspend fun requestContactCode(channel: ContactChannel, destination: String) = client.requestContactCode(channel, destination)
+
+    override suspend fun verifyContactCode(channel: ContactChannel, challengeId: String, code: String) =
+        client.verifyContactCode(channel, challengeId, code)
 
     override suspend fun getOrCreateCase(session: HostedSession) = client.getOrCreateCase(session)
 
@@ -59,8 +93,10 @@ internal class ClientFlowApi(private val client: ApiClient) : FlowApi {
         role: String?,
         data: ByteArray,
         mime: String,
+        captureMethod: DocumentCaptureSource?,
+        uploadId: UUID?,
     ) {
-        client.uploadDocument(id, type, role, data, mime)
+        client.uploadDocument(id, type, role, data, mime, captureMethod, uploadId)
     }
 
     override suspend fun runBiometricCheck(id: String) {
@@ -91,6 +127,18 @@ internal enum class Stage {
     READY,
 }
 
+internal enum class InstallationWithdrawal { READY, PENDING, REMOVED, FAILED }
+
+internal enum class MonitoringPreference { UNCHANGED, UNCONFIRMED, WITHDRAWING, WITHDRAWN, WITHDRAWAL_FAILED }
+
+internal data class ContactProgress(
+    val verified: Boolean? = null,
+    val destination: String = "",
+    val challengeId: String? = null,
+    val expiresAtMillis: Long? = null,
+    val resendAtMillis: Long? = null,
+)
+
 internal data class FlowState(
     val stage: Stage = Stage.LOADING,
     val path: List<Route> = emptyList(),
@@ -98,6 +146,7 @@ internal data class FlowState(
     val current: VerificationCase? = null,
     val mode: NavigationMode = NavigationMode.FIRST_RUN,
     val busy: Boolean = false,
+    val preparingIdPhoto: Boolean = false,
     val error: String? = null,
     val errorKey: String? = null,
     val result: IdentifiedResult? = null,
@@ -109,22 +158,61 @@ internal data class FlowState(
     val exhausted: Boolean = false,
     val addressRefusal: String? = null,
     val reviewLoadFailed: Boolean = false,
+    val installationWithdrawal: InstallationWithdrawal = InstallationWithdrawal.READY,
+    val monitoringPreference: MonitoringPreference = MonitoringPreference.UNCHANGED,
+    val contacts: Map<ContactChannel, ContactProgress> = emptyMap(),
+    val languageChoice: String? = null,
 ) {
+    val availableLanguages: List<String>
+        get() = session?.flowTemplate?.availableLocales ?: listOf("en", "fr")
+    val requiredContacts: List<ContactChannel>
+        get() = ContactChannel.required(session?.requiredChecks.orEmpty())
+
+    fun contact(channel: ContactChannel) = contacts[channel] ?: ContactProgress()
+
+    val canWithdrawMonitoring: Boolean
+        get() = when (monitoringPreference) {
+            MonitoringPreference.WITHDRAWN -> false
+            MonitoringPreference.UNCHANGED -> session?.watchlistMonitoringEnrolled == true
+            else -> true
+        }
+
     val canRetryReview: Boolean
         get() = reviewLoadFailed && !busy
 
     val route: Route
         get() = path.lastOrNull() ?: Route.Entry
 
+    val canGoBack: Boolean
+        get() = when (route) {
+            Route.Entry, Route.Step(Destination.Checklist), Route.Step(Destination.Status) -> false
+            Route.Step(Destination.YourName), Route.Step(Destination.IdDetails) -> path.size > 1
+            else -> true
+        }
+
     val caseId: String?
         get() = current?.id ?: session?.caseId
+
+    val checklistDestination: Destination?
+        get() = if (session != null && current != null) FlowRouting.checklistContinue(current, session, mode) else null
+
+    val canPhotographAfterIdDetails: Boolean
+        get() = caseId != null && session?.let { FlowRouting.cameraDocumentAfterIdDetails(it, mode) } != null
+
+    fun canUploadIdPhoto(type: String): Boolean =
+        caseId != null && session?.flowTemplate?.config?.allowIdPhotoUpload == true &&
+            type in session.requiredDocuments && CheckType.idDocument in session.requiredChecks &&
+            DocType.isGovernmentIdPhoto(type)
 
     val policy: ProofOfAddressPolicy
         get() = session?.proofOfAddressPolicy ?: ProofOfAddressPolicy.standard
 }
 
 /** All state is memory-only: no SavedStateHandle, token persistence or image files. */
-internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
+internal class FlowViewModel(
+    private val api: FlowApi,
+    private val installationStore: InstallationRecognitionStore? = null,
+) : ViewModel() {
     private val mutable = MutableStateFlow(FlowState())
     val state = mutable.asStateFlow()
     private var launchHadCase = false
@@ -192,6 +280,17 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
         }
     }
 
+    fun selectLanguage(language: String) {
+        val current = state.value
+        if (current.stage != Stage.READY || current.route != Route.Entry || current.busy ||
+            current.languageChoice == language || language !in current.availableLanguages) return
+        // An applicant must accept the wording shown after changing languages.
+        drafts.agreed = false
+        drafts.recognizeInstallation = false
+        drafts.allowMonitoring = false
+        update { it.copy(languageChoice = language) }
+    }
+
     fun begin() {
         if (state.value.busy) return
         val s = state.value.session ?: return
@@ -214,12 +313,92 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
         if (!state.value.busy) update { it.copy(path = it.path + Route.Terms) }
     }
 
-    fun consent() = work {
+    fun consent(
+        version: String = ConsentVersion.current,
+        recognizeInstallation: Boolean = false,
+        language: String = "en",
+        allowMonitoring: Boolean = false,
+    ) = work {
         val s = state.value.session ?: return@work
-        api.recordConsent(FlowRouting.consentScopes(s))
+        api.recordConsent(FlowRouting.consentScopes(s), ConsentVersion.forChecks(version, s.requiredChecks))
+        ensureActiveOperation()
         val c = api.getOrCreateCase(s)
         ensureActiveOperation()
-        update { it.copy(current = c, path = listOf(Route.Step(Destination.Checklist))) }
+        val scope = s.appInstallationSignalScope
+        if (scope != null && installationStore != null) {
+            try {
+                if (recognizeInstallation) {
+                    val token = installationStore.token(scope)
+                    withTimeoutOrNull(2500L) { api.recordInstallationRecognition(token, language) }
+                } else {
+                    installationStore.forget(scope)
+                    if (s.caseId != null) withTimeoutOrNull(2500L) { api.removeInstallationRecognition() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Recognition is optional and a failure leaves normal verification available.
+            }
+        }
+        ensureActiveOperation()
+        if (allowMonitoring && s.watchlistMonitoringOffered && !s.watchlistMonitoringEnrolled) {
+            val accepted = try {
+                withTimeoutOrNull(2500L) { api.recordWatchlistMonitoringConsent(language) } != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            ensureActiveOperation()
+            update {
+                if (accepted) it.copy(session = it.session?.copy(watchlistMonitoringEnrolled = true))
+                else it.copy(monitoringPreference = MonitoringPreference.UNCONFIRMED)
+            }
+        }
+        update {
+            val destination = FlowRouting.firstStepAfterConsent(c.status, s, it.mode)
+            it.copy(current = c, path = listOf(Route.Step(destination)))
+        }
+    }
+
+    fun withdrawMonitoring() {
+        val current = state.value
+        if (!current.canWithdrawMonitoring || current.monitoringPreference == MonitoringPreference.WITHDRAWING) return
+        update { it.copy(monitoringPreference = MonitoringPreference.WITHDRAWING) }
+        viewModelScope.launch {
+            val withdrawn = try {
+                withTimeoutOrNull(2500L) { api.withdrawWatchlistMonitoringConsent() } != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            update {
+                if (withdrawn) it.copy(
+                    session = it.session?.copy(watchlistMonitoringEnrolled = false),
+                    monitoringPreference = MonitoringPreference.WITHDRAWN,
+                ) else it.copy(monitoringPreference = MonitoringPreference.WITHDRAWAL_FAILED)
+            }
+        }
+    }
+
+    fun removeInstallationRecognition() {
+        val current = state.value
+        val scope = current.session?.appInstallationSignalScope ?: return
+        if (current.installationWithdrawal == InstallationWithdrawal.PENDING ||
+            current.installationWithdrawal == InstallationWithdrawal.REMOVED) return
+        update { it.copy(installationWithdrawal = InstallationWithdrawal.PENDING) }
+        viewModelScope.launch {
+            val changed = try {
+                installationStore?.forget(scope)
+                withTimeoutOrNull(2500L) { api.removeInstallationRecognition() } != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            update { it.copy(installationWithdrawal = if (changed) InstallationWithdrawal.REMOVED else InstallationWithdrawal.FAILED) }
+        }
     }
 
     fun refreshChecklist() = work {
@@ -237,10 +416,15 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
     }
 
     fun loadCase() = work {
-        update { it.copy(reviewLoadFailed = false) }
+        update { it.copy(reviewLoadFailed = false, contacts = emptyMap()) }
         try {
             val c = api.getCase(requireCase())
-            update { it.copy(current = c) }
+            val contacts = state.value.requiredContacts.associateWith { channel ->
+                val status = api.contactStatus(channel)
+                ContactProgress(verified = status.verified, destination = status.destination)
+            }
+            ensureActiveOperation()
+            update { it.copy(current = c, contacts = contacts) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -249,11 +433,105 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
         }
     }
 
+    private fun updateContact(channel: ContactChannel, transform: (ContactProgress) -> ContactProgress) {
+        update { it.copy(contacts = it.contacts + (channel to transform(it.contact(channel)))) }
+    }
+
+    fun refreshContactStatus(channel: ContactChannel) = work {
+        updateContact(channel) { it.copy(verified = null) }
+        try {
+            val status = api.contactStatus(channel)
+            ensureActiveOperation()
+            updateContact(channel) { it.copy(verified = status.verified, destination = status.destination.ifEmpty { it.destination }) }
+        } catch (e: ApiException) {
+            if (e.status != 0) throw e
+            errorKey("contact.load_failed")
+        }
+    }
+
+    fun changeContactDestination(channel: ContactChannel) {
+        if (!state.value.busy) {
+            updateContact(channel) { it.copy(challengeId = null, expiresAtMillis = null, destination = "") }
+        }
+    }
+
+    fun requestContactCode(channel: ContactChannel, value: String, nowMillis: Long = System.currentTimeMillis()) {
+        val destination = channel.normalizedDestination(value) ?: return errorKey("contact.${channel.key}.invalid")
+        if (nowMillis < (state.value.contact(channel).resendAtMillis ?: 0L)) return
+        work {
+            try {
+                val challenge = api.requestContactCode(channel, destination)
+                ensureActiveOperation()
+                updateContact(channel) {
+                    it.copy(
+                        challengeId = challenge.challengeId,
+                        expiresAtMillis = ContactRules.expiryMillis(challenge.expiresAt),
+                        resendAtMillis = nowMillis + ContactRules.resendDelayMillis,
+                        destination = destination,
+                    )
+                }
+            } catch (e: ApiException) {
+                when (e.status) {
+                    0 -> errorKey("contact.send_failed")
+                    429 -> {
+                        updateContact(channel) { it.copy(resendAtMillis = nowMillis + 60_000L) }
+                        errorKey("contact.rate_limited")
+                    }
+                    else -> throw e
+                }
+            }
+        }
+    }
+
+    fun verifyContactCode(channel: ContactChannel, code: String, nowMillis: Long = System.currentTimeMillis()) {
+        val contact = state.value.contact(channel)
+        val challenge = contact.challengeId ?: return
+        if (!ContactRules.validCode(code)) return
+        if (nowMillis >= (contact.expiresAtMillis ?: Long.MAX_VALUE)) {
+            updateContact(channel) { it.copy(challengeId = null, expiresAtMillis = null) }
+            return errorKey("contact.expired")
+        }
+        work {
+            try {
+                val status = api.verifyContactCode(channel, challenge, code)
+                ensureActiveOperation()
+                if (!status.verified) return@work errorKey("contact.invalid_code")
+                updateContact(channel) {
+                    ContactProgress(verified = true, destination = status.destination)
+                }
+                finishContact(channel)
+            } catch (e: ApiException) {
+                when (e.status) {
+                    0 -> errorKey("contact.verify_failed")
+                    400 -> errorKey("contact.invalid_code")
+                    else -> throw e
+                }
+            }
+        }
+    }
+
+    fun continueAfterContact(channel: ContactChannel) {
+        if (!state.value.busy) finishContact(channel)
+    }
+
+    private fun finishContact(channel: ContactChannel) {
+        val s = state.value
+        if (s.path.dropLast(1).lastOrNull() == Route.Step(Destination.Review)) {
+            update { it.copy(path = it.path.dropLast(1), error = null, errorKey = null) }
+        } else if (channel == ContactChannel.EMAIL && ContactChannel.PHONE in s.requiredContacts) {
+            go(Destination.ContactPhone)
+        } else {
+            go(Destination.Review)
+        }
+    }
+
+    fun openContact(channel: ContactChannel) {
+        if (!state.value.busy) go(channel.route)
+    }
+
     fun continueChecklist() {
-        if (state.value.busy) return
-        val s = state.value.session ?: return
-        val c = state.value.current ?: return
-        FlowRouting.checklistContinue(c, s, state.value.mode)?.let(::go)
+        val s = state.value
+        if (!s.busy) s.checklistDestination?.let(::go)
     }
 
     fun open(destination: Destination) {
@@ -306,23 +584,50 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
         }
     }
 
-    fun saveIdDetails(dob: String, type: String, number: String) {
+    fun saveIdDetails(
+        dob: String,
+        type: String,
+        number: String,
+        passportIssuer: String? = null,
+        country: String? = null,
+    ) {
         if (dob.isBlank()) return errorKey("id.missing_dob")
         if (type.isBlank()) return errorKey("id.missing_type")
-        if (type == "national_id" && !IDDetailsInput.isValidGhanaCard(number))
-            return errorKey("id.invalid_ghana")
+        when (IDDetailsInput.numberProblem(type, number, country)) {
+            IDDetailsInput.Problem.INVALID_GHANA_CARD -> return errorKey("id.invalid_ghana")
+            IDDetailsInput.Problem.INVALID_NATIONAL_NUMBER -> return errorKey("id.invalid_number")
+            else -> Unit
+        }
         if (number.isBlank()) return
+        val issuers = IDDetailsInput.passportIssuerOptions(state.value.session, type)
+        if (issuers.isNotEmpty() && passportIssuer !in issuers) return errorKey("id.passport_issuer_required")
+        val cameraRequested = state.value.canPhotographAfterIdDetails
         work {
-            save(MetadataPatch.idDetails(dob, type, number.trim(), IDDetailsInput.label(type)))
-            refetchComplete(FlowScreen.ID_DETAILS)
+            save(
+                MetadataPatch.idDetails(
+                    dob,
+                    type,
+                    number.trim(),
+                    IDDetailsInput.label(type, country),
+                    passportIssuer?.takeIf { it in issuers },
+                    country,
+                )
+            )
+            refetchComplete(FlowScreen.ID_DETAILS, cameraRequested)
         }
     }
 
-    private suspend fun refetchComplete(screen: FlowScreen) {
+    private suspend fun refetchComplete(screen: FlowScreen, cameraRequested: Boolean = false) {
+        val previous = state.value
         val s = api.currentSession()
         ensureActiveOperation()
         update { it.copy(session = s) }
-        completed(screen)
+        val cameraDocument = if (cameraRequested && previous.caseId != null &&
+            s.caseId == previous.caseId && s.consentRecorded == true) {
+            FlowRouting.cameraDocumentAfterIdDetails(s, previous.mode)
+        } else null
+        if (cameraDocument != null) go(Destination.Documents(cameraDocument, openCamera = true))
+        else completed(screen)
     }
 
     fun completed(screen: FlowScreen) {
@@ -330,29 +635,65 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
         state.value.session?.let { go(FlowRouting.afterCompleting(screen, it, state.value.mode)) }
     }
 
-    fun uploadCard(type: String, data: ByteArray, onAccepted: () -> Unit) = work {
-        api.uploadDocument(requireCase(), type, null, data, "image/jpeg")
+    fun uploadCard(type: String, photo: CapturedPhoto, onAccepted: () -> Unit) = work {
+        if (photo.method == DocumentCaptureSource.FILE_UPLOAD && !state.value.canUploadIdPhoto(type)) {
+            drafts.frames = null
+            errorKey("documents.file_unavailable")
+            return@work
+        }
+        try {
+            api.uploadDocument(requireCase(), type, null, photo.bytes, photo.mimeType, photo.method, photo.uploadId)
+        } catch (error: ApiException) {
+            if (error.code != "invalid_id_photo" && error.status != 413) throw error
+            ensureActiveOperation()
+            drafts.frames = null
+            errorKey("documents.invalid_photo")
+            return@work
+        }
         ensureActiveOperation()
-        acceptedCaptures.record(type, data, "image/jpeg")
+        acceptedCaptures.record(type, photo.previewBytes ?: photo.bytes, if (photo.previewBytes == null) photo.mimeType else "image/jpeg")
         onAccepted()
     }
 
-    fun uploadSelfie(frames: Map<String, ByteArray>) {
-        if (!SelfieRole.all.all { frames[it]?.isNotEmpty() == true })
+    fun importIdPhoto(type: String, read: suspend () -> CapturedPhoto) = work {
+        if (!state.value.canUploadIdPhoto(type)) return@work
+        update { it.copy(preparingIdPhoto = true) }
+        val photo = try {
+            read()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            ensureActiveOperation()
+            errorKey("documents.invalid_photo")
+            return@work
+        } finally {
+            update { it.copy(preparingIdPhoto = false) }
+        }
+        ensureActiveOperation()
+        if (state.value.canUploadIdPhoto(type)) drafts.frames = mapOf("image" to photo)
+    }
+
+    fun uploadSelfie(frames: Map<String, CapturedPhoto>) {
+        if (!SelfieRole.all.all { frames[it]?.bytes?.isNotEmpty() == true } ||
+            frames.values.any { it.method == DocumentCaptureSource.FILE_UPLOAD })
             return errorKey("selfie.too_few")
         work {
-            val id = requireCase()
-            for (role in listOf("left", "right", "center")) api.uploadDocument(
-                id,
-                DocType.selfie,
-                role,
-                frames.getValue(role),
-                "image/jpeg",
-            )
+            val caseId = requireCase()
+            val roles = listOf("left", "right", "center")
+            val photoIds = roles.map { frames.getValue(it).uploadId }
+            val previous = drafts.selfieUploadProgress
+            val progress = if (previous?.caseId == caseId && previous.photoIds == photoIds) previous
+                else SelfieUploadProgress(caseId, photoIds).also { drafts.selfieUploadProgress = it }
+
+            for (role in roles.drop(progress.acknowledged)) {
+                val photo = frames.getValue(role)
+                api.uploadDocument(caseId, DocType.selfie, role, photo.bytes, "image/jpeg", photo.method, photo.uploadId)
+                ensureActiveOperation()
+                progress.acknowledged += 1
+            }
+            api.runBiometricCheck(caseId)
             ensureActiveOperation()
-            acceptedCaptures.record(DocType.selfie, frames.getValue("center"), "image/jpeg")
-            api.runBiometricCheck(id)
-            ensureActiveOperation()
+            acceptedCaptures.record(DocType.selfie, frames.getValue("center").bytes, "image/jpeg")
             completed(FlowScreen.SELFIE)
         }
     }
@@ -538,6 +879,13 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
         if (optIn && !ReviewInput.isValidEmail(email)) return errorKey("review.email.invalid")
         work {
             val id = requireCase()
+            for (channel in state.value.requiredContacts) {
+                updateContact(channel) { it.copy(verified = null) }
+                val status = api.contactStatus(channel)
+                ensureActiveOperation()
+                updateContact(channel) { it.copy(verified = status.verified, destination = status.destination) }
+                if (!status.verified) return@work errorKey("contact.${channel.key}.required")
+            }
             save(MetadataPatch.reportDelivery(optIn, if (optIn) email.trim() else ""))
             val status = api.submitCase(id)
             ensureActiveOperation()
@@ -596,24 +944,21 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
     fun back() {
         if (state.value.result != null) return
         if (state.value.busy) return
-        val route = state.value.route
-        if (
-            route is Route.Step &&
-                route.destination is Destination.Documents &&
-                drafts.captureIndex > 0
-        ) {
+        val s = state.value
+        val destination = (s.route as? Route.Step)?.destination
+        val firstIndex = if (destination is Destination.Documents) {
+            FlowRules.documentSteps(s.session?.requiredDocuments.orEmpty(), CapturePhase.DOCUMENTS)
+                .indexOf(destination.startAt).coerceAtLeast(0)
+        } else 0
+        if (destination is Destination.Documents && drafts.captureIndex > firstIndex) {
             drafts.captureIndex--
             drafts.frames = null
             update { it.copy(error = null, errorKey = null) }
             return
         }
         drafts.clearImages()
-        when (state.value.route) {
-            Route.Step(Destination.Status),
-            Route.Step(Destination.Checklist),
-            Route.Entry -> close()
-            else -> update { it.copy(path = it.path.dropLast(1), error = null, errorKey = null) }
-        }
+        if (state.value.canGoBack) update { it.copy(path = it.path.dropLast(1), error = null, errorKey = null) }
+        else close()
     }
 
     fun close() {
@@ -628,7 +973,11 @@ internal class FlowViewModel(private val api: FlowApi) : ViewModel() {
 
     fun noCamera() = finish(IdentifiedResult.Failed(IdentifiedError.NoCamera))
 
-    fun errorKey(key: String) {
+    fun clearCaptureError() {
+        update { it.copy(error = null, errorKey = null) }
+    }
+
+    fun errorKey(key: String?) {
         update { it.copy(error = null, errorKey = key) }
     }
 

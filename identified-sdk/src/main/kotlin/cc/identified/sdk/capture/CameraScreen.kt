@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -20,7 +22,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import cc.identified.sdk.capture.core.CaptureGeometry
 import cc.identified.sdk.capture.core.PixelSize
 import androidx.compose.ui.layout.onSizeChanged
@@ -36,6 +45,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cc.identified.sdk.R
+import cc.identified.sdk.core.CapturedPhoto
 
 internal enum class CaptureKind {
     CARD,
@@ -47,9 +57,13 @@ internal enum class CaptureKind {
 internal fun CameraScreen(
     kind: CaptureKind,
     label: String,
-    onCaptured: (Map<String, ByteArray>) -> Unit,
+    onCaptured: (Map<String, CapturedPhoto>) -> Unit,
     onClose: () -> Unit,
     onNoCamera: () -> Unit,
+    /** Shown above the ID guide in portrait, as "Capture the front of the ID". */
+    title: String? = null,
+    /** "Upload instead", above the shutter, when the host allows an ID photo. */
+    onUpload: (() -> Unit)? = null,
 ) {
     val capture by rememberUpdatedState(onCaptured)
     val close by rememberUpdatedState(onClose)
@@ -66,7 +80,7 @@ internal fun CameraScreen(
                 Text(stringResource(R.string.identified_camera_back))
             }
             Button(
-                onClick = { capture(fixture(kind)) },
+                onClick = { capture(fixture(kind).mapValues { CapturedPhoto(it.value) }) },
                 modifier = Modifier.align(Alignment.Center),
             ) {
                 Text("Capture test frame")
@@ -95,6 +109,7 @@ internal fun CameraScreen(
     val preview =
         remember(context, kind) {
             PreviewView(context).apply {
+                if (kind == CaptureKind.CARD) setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 scaleType = if (kind != CaptureKind.DOCUMENT) PreviewView.ScaleType.FIT_CENTER
                     else PreviewView.ScaleType.FILL_CENTER
                 implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -157,7 +172,8 @@ internal fun CameraScreen(
     BoxWithConstraints(
         Modifier.fillMaxSize().background(if (dark) Color.White else Color.Black)
     ) {
-        CameraStage(kind, feedback, showFeedback = !problem) {
+        val portrait = maxHeight >= maxWidth
+        CameraStage(kind, feedback, showFeedback = !problem, uploadRoom = onUpload != null && portrait) {
             AndroidView(
                 factory = { preview },
                 modifier = Modifier.fillMaxSize().onSizeChanged { size = it }.graphicsLayer {
@@ -169,13 +185,27 @@ internal fun CameraScreen(
                 },
             )
         }
+        val stageColors = cameraStageColors()
+        val cardInk = stageColors.cardForeground
         TextButton(
             onClick = { close() },
             modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp),
         ) {
-            Text("‹", color = Color.White, style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.size(44.dp).background(Color.Black.copy(alpha = .45f), CircleShape)
+            Text("‹", color = if (kind == CaptureKind.CARD) cardInk else Color.White, style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.size(44.dp)
+                    .background(if (kind == CaptureKind.CARD) Color.Transparent else Color.Black.copy(alpha = .55f), CircleShape)
                     .wrapContentSize().semantics { contentDescription = back })
+        }
+        if (kind == CaptureKind.CARD && title != null && portrait && !problem) {
+            Text(
+                title,
+                color = cardInk,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 23.sp, lineHeight = 29.sp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
+                    .padding(top = 64.dp, start = 24.dp, end = 24.dp)
+                    .semantics { heading() },
+            )
         }
         if (problem) {
             CameraProblemPresentation(
@@ -198,23 +228,53 @@ internal fun CameraScreen(
                     Text(stringResource(R.string.identified_selfie_timed_start))
                 }
             else if (kind != CaptureKind.SELFIE || feedback.manual) {
-                OutlinedButton(
-                    onClick = { binding?.shutter() },
-                    enabled = state == CameraRunState.RUNNING,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(6.dp),
-                    modifier =
-                        Modifier.align(if (maxWidth > maxHeight) Alignment.BottomEnd else Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = 24.dp, end = if(maxWidth > maxHeight) 24.dp else 0.dp)
-                            .size(64.dp)
-                            .semantics { contentDescription = shutter },
+                val landscape = maxWidth > maxHeight
+                Column(
+                    Modifier.align(if (landscape) Alignment.BottomEnd else Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp, end = if (landscape) 24.dp else 0.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    CameraShutterIcon()
+                    if (onUpload != null && kind == CaptureKind.CARD) {
+                        TextButton(
+                            onClick = onUpload,
+                            modifier = Modifier.heightIn(min = 44.dp).testTag("identified-upload-instead"),
+                        ) {
+                            Text(
+                                stringResource(R.string.identified_capture_upload_instead),
+                                color = cardInk,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                            )
+                        }
+                    }
+                    val ring = if (kind == CaptureKind.CARD) MaterialTheme.colorScheme.outline else Color.White
+                    ShutterButton(
+                        ring = ring,
+                        enabled = state == CameraRunState.RUNNING,
+                        label = shutter,
+                        onClick = { binding?.shutter() },
+                    )
                 }
             }
         }
     }
+}
+
+/** The mockup's shutter: a thin ring around a solid accent disc. */
+@Composable
+private fun ShutterButton(ring: Color, enabled: Boolean, label: String, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.size(68.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .border(3.dp, ring, CircleShape)
+            .padding(7.dp)
+            .background(if (enabled) accent else accent.copy(alpha = .45f), CircleShape)
+            .testTag("identified-shutter")
+            .semantics { contentDescription = label },
+    )
 }
 
 private fun Context.activity(): Activity? =

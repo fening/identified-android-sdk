@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import cc.identified.sdk.capture.CameraScreen
 import cc.identified.sdk.capture.CaptureKind
@@ -64,7 +65,7 @@ internal fun AddressScreen(m: FlowViewModel, s: FlowState) {
             docLabel(DocType.proofOfAddress, c),
             onCaptured = { captured ->
                 camera = false
-                captured["image"]?.let(m::previewAddressPhoto)
+                captured["image"]?.bytes?.let(m::previewAddressPhoto)
             },
             onClose = { camera = false },
             onNoCamera = m::noCamera,
@@ -181,10 +182,8 @@ internal fun AddressScreen(m: FlowViewModel, s: FlowState) {
                         style = MaterialTheme.typography.titleMedium,
                     )
                 s.policy.acceptedTypes.forEach { type ->
-                    Body(
-                        type.hint?.let { c.text("poa.requirements.type", type.label, it) }
-                            ?: type.label
-                    )
+                    val (label, hint) = c.proofType(type.key, type.label, type.hint)
+                    Body(hint?.let { c.text("poa.requirements.type", label, it) } ?: label)
                 }
                 Body(
                     c.text("poa.requirements.age", ProofOfAddressRules.months(s.policy.maxAgeDays))
@@ -245,8 +244,13 @@ internal fun AddressScreen(m: FlowViewModel, s: FlowState) {
                 )
             }
             if (s.busy) {
-                ProcessingArt(page = true)
-                Body(c.text("documents.uploading"))
+                Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MorphingShape(Modifier.size(36.dp))
+                    Body(c.text("documents.uploading"))
+                }
             }
         }
         CapturedStrip(m.acceptedCaptures)

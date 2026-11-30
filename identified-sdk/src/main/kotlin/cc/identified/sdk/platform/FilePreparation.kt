@@ -7,6 +7,8 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
+import cc.identified.sdk.core.CapturedPhoto
+import cc.identified.sdk.core.DocumentCaptureSource
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -18,24 +20,42 @@ internal data class PreparedFile(val data: ByteArray, val mimeType: String)
 
 /** All picker bytes and normalised images stay in memory. Bounds are checked before decoding. */
 internal object FilePreparation {
+    private const val maxIDPhotoBytes = 15 * 1024 * 1024
+    private const val maxIDPhotoPixels = 32_000_000L
+
     suspend fun read(context: Context, uri: Uri, maxBytes: Int): PreparedFile =
         withContext(Dispatchers.IO) {
-            context.contentResolver
-                .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst() && !cursor.isNull(0))
-                        require(cursor.getLong(0) <= maxBytes) {
-                            "That file is too large. Keep it under ${maxBytes / 1048576} MB."
-                        }
-                }
             val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-            val data =
-                context.contentResolver.openInputStream(uri)?.use { readBounded(it, maxBytes) }
-                    ?: throw IllegalArgumentException(
-                        "We could not read that file on this device. Try a different one."
-                    )
-            prepare(data, mime, maxBytes)
+            prepare(readBytes(context, uri, maxBytes), mime, maxBytes)
         }
+
+    suspend fun readIDPhoto(context: Context, uri: Uri): CapturedPhoto =
+        withContext(Dispatchers.IO) { prepareIDPhoto(readBytes(context, uri, maxIDPhotoBytes)) }
+
+    private fun readBytes(context: Context, uri: Uri, maxBytes: Int): ByteArray {
+        context.contentResolver
+            .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0))
+                    require(cursor.getLong(0) <= maxBytes) {
+                        "That file is too large. Keep it under ${maxBytes / 1048576} MB."
+                    }
+            }
+        return context.contentResolver.openInputStream(uri)?.use { readBounded(it, maxBytes) }
+            ?: throw IllegalArgumentException("We could not read that file on this device. Try a different one.")
+    }
+
+    internal fun prepareIDPhoto(data: ByteArray): CapturedPhoto {
+        require(data.size in 1..maxIDPhotoBytes)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        val mime = bounds.outMimeType
+        require((mime == "image/jpeg" || mime == "image/png") &&
+            bounds.outWidth > 0 && bounds.outHeight > 0 &&
+            bounds.outWidth.toLong() * bounds.outHeight <= maxIDPhotoPixels)
+        val preview = prepare(data, mime, maxIDPhotoBytes)
+        return CapturedPhoto(data, DocumentCaptureSource.FILE_UPLOAD, mimeType = mime, previewBytes = preview.data)
+    }
 
     internal fun readBounded(stream: InputStream, maxBytes: Int): ByteArray {
         require(maxBytes > 0)

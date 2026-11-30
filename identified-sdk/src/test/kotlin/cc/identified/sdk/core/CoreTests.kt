@@ -93,6 +93,17 @@ class CoreTests {
     }
 
     @Test
+    fun requestedReplacementTakesPriorityOverTheStoredPhoto() {
+        val session = HostedSession("s", "subject", "identity", "active", caseId = "c",
+            requiredDocuments = listOf("license_front", "license_back"))
+        val record = CoreJson.decodeFromString<VerificationCase>(
+            """{"id":"c","status":"changes_requested","replacement_pending_documents":["license_back"],"documents":[{"doc_type":"license_front"},{"doc_type":"license_back"}]}"""
+        )
+        assertTrue(FlowRules.hasDocument(record, "license_front"))
+        assertEquals(Destination.Documents("license_back"), FlowRouting.checklistContinue(record, session, NavigationMode.RESUME))
+    }
+
+    @Test
     fun inputParity() {
         assertEquals("Ama Serwaa", NameInput.normalise(" Ama \t Serwaa "))
         assertEquals(
