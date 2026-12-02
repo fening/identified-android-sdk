@@ -14,20 +14,27 @@ published version can never be changed or deleted, so a bad build means a new ve
    click **Verify Namespace**.
 2. **Account > Generate User Token**. Store `<username>:<password>` in the macOS keychain, typed
    at the prompt (never on a command line):
-   `security add-generic-password -s identified-central-portal -a "$USER" -w`
-3. Signing key: reuse the existing "Zuno SDK Releases" key (fingerprint
-   `9C4468692B0A9261E43B74E62BC529B7F9329230`, expires 2028-11-02). It is already on
-   keyserver.ubuntu.com and keys.openpgp.org and its secret half is in the local gpg keyring.
-   `export GPG_KEY_ID=9C4468692B0A9261E43B74E62BC529B7F9329230`.
-   The same account and key also publish `io.github.fening:zuno-sdk`.
+   `security add-generic-password -U -s identified-central-portal -a "$USER" -w`
+   Tokens can be revoked or expire (the Nov 9 token was rejected with 401 on Nov 30). When
+   `publish-central.sh check` reports a 401, generate a new token and rerun this command; `-U`
+   replaces the old item.
+3. Signing key: the "Identified SDK Releases" key (fingerprint
+   `FFC9EC0CCFA70A8DE726535A16A9EED962DBA5EF`, created 2026-11-09). It signed 0.1.1 on Central,
+   is on keys.openpgp.org and keyserver.ubuntu.com, and its secret half is in the local gpg
+   keyring. Do not use the older "Zuno SDK Releases" key (`9C44…9230`): it has a different
+   passphrase. `scripts/publish-central.sh` pins this fingerprint, refuses any other `GPG_KEY_ID`,
+   and checks that every `.asc` in the bundle was made by it.
+   The local gpg has only the terminal pinentry, so unlock the key first in Terminal.app:
+   `export GPG_TTY=$(tty); echo test | gpg -u "$GPG_KEY_ID" --clearsign > /dev/null && echo OK`.
 
 ## Each release
 
 1. Bump `version` in `identified-sdk/build.gradle.kts`, update the README coordinates, merge to
    `main`, and tag the merge commit with the same version (`git tag <version> && git push origin <version>`).
    The tag also triggers JitPack on first request.
-2. `export GPG_KEY_ID=<fingerprint>` and run `scripts/publish-central.sh upload`. It builds, signs
-   (gpg-agent asks for the passphrase), checks every file has a `.asc`, zips and uploads for
+2. Unlock the key (above), then run `scripts/publish-central.sh upload`. It first checks the
+   Central token and the unlocked key (`scripts/publish-central.sh check` does only that). It builds, signs
+   with the cached key, checks every file has a `.asc` from the pinned key, zips and uploads for
    validation only. Note the deployment id it prints.
 3. `scripts/publish-central.sh status <id>` until `VALIDATED` (or see it at
    <https://central.sonatype.com/publishing/deployments>). `FAILED` lists the rule that broke.
