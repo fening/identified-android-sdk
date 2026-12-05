@@ -11,7 +11,7 @@ plugins {
 // release must match `version`. `cc.identified` is the Central Portal namespace verified through
 // the identified.cc DNS TXT record. JitPack ignores `group` and serves com.github.fening instead.
 group = "cc.identified"
-version = "0.2.0"
+version = "0.3.0"
 android {
     namespace = "cc.identified.sdk"
     compileSdk = 36

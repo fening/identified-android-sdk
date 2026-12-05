@@ -53,9 +53,18 @@ internal object FilePreparation {
         require((mime == "image/jpeg" || mime == "image/png") &&
             bounds.outWidth > 0 && bounds.outHeight > 0 &&
             bounds.outWidth.toLong() * bounds.outHeight <= maxIDPhotoPixels)
-        val preview = prepare(data, mime, maxIDPhotoBytes)
-        return CapturedPhoto(data, DocumentCaptureSource.FILE_UPLOAD, mimeType = mime, previewBytes = preview.data)
+        val orientation = imageOrientation(data)
+        val rotated = orientation in ExifInterface.ORIENTATION_TRANSPOSE..ExifInterface.ORIENTATION_ROTATE_270
+        val aspect = if (rotated) bounds.outHeight.toFloat() / bounds.outWidth else bounds.outWidth.toFloat() / bounds.outHeight
+        val preview = prepare(data, mime, maxIDPhotoBytes, orientation)
+        return CapturedPhoto(data, DocumentCaptureSource.FILE_UPLOAD, mimeType = mime,
+            previewBytes = preview.data, originalDisplayAspect = aspect)
     }
+
+    private fun imageOrientation(data: ByteArray): Int = runCatching {
+        ExifInterface(ByteArrayInputStream(data))
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
     internal fun readBounded(stream: InputStream, maxBytes: Int): ByteArray {
         require(maxBytes > 0)
@@ -79,7 +88,7 @@ internal object FilePreparation {
         return output.toByteArray()
     }
 
-    internal fun prepare(data: ByteArray, mimeType: String, maxBytes: Int): PreparedFile {
+    internal fun prepare(data: ByteArray, mimeType: String, maxBytes: Int, orientation: Int? = null): PreparedFile {
         require(data.size <= maxBytes) {
             "That file is too large. Keep it under ${maxBytes / 1048576} MB."
         }
@@ -99,18 +108,9 @@ internal object FilePreparation {
                 BitmapFactory.Options().apply { inSampleSize = sample },
             ) ?: throw IllegalArgumentException("That file could not be prepared.")
         try {
-            val orientation =
-                runCatching {
-                        ExifInterface(ByteArrayInputStream(data))
-                            .getAttributeInt(
-                                ExifInterface.TAG_ORIENTATION,
-                                ExifInterface.ORIENTATION_NORMAL,
-                            )
-                    }
-                    .getOrDefault(1)
             val matrix =
                 Matrix().apply {
-                    when (orientation) {
+                    when (orientation ?: imageOrientation(data)) {
                         2 -> setScale(-1f, 1f)
                         3 -> setRotate(180f)
                         4 -> setScale(1f, -1f)

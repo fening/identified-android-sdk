@@ -3,6 +3,32 @@
 Versions follow the git tags of this repository and the Maven Central version of
 `cc.identified:identified-sdk`. Each version is published once and never changed.
 
+## 0.3.0 (2026-12-05)
+
+The native flow now matches the hosted web flow screen for screen.
+
+### Changed
+- **Header** as on the web: a back arrow and the business badge from the session's
+  branding. The close button is gone.
+- **Welcome, consent, ID details, email and phone confirmation, review and Status screens**
+  match the web's copy, layout and spacing. The review card shows the email and phone.
+- **ID capture:** the camera frame stays landscape on phones and is sized like the web's.
+  The confirm screen shows one line asking the applicant to check the whole document is
+  visible, sharp and free of glare (English and French), with 52dp buttons, and keeps the
+  full ID photo. Visual step progress is gone.
+- **Selfie:** the live camera sits in the page inside the hosted viewfinder and runs edge to
+  edge on phones, never taller than 3:4; a taller camera fills it, trimmed top and bottom,
+  and face framing uses the visible band. Hints follow the web's centre phase. Liveness no
+  longer falls back when no face is found; only a failing detector falls back.
+- **Status:** the closing button reads "Done" once the applicant is verified and otherwise
+  shows an outlined "Return to <business name>", as on the web.
+- Smaller matches with the web: checklist greys, consent and select chevrons, the review
+  edit pencil.
+
+### Added
+- `returnButtonTitle` on `IdentifiedConfiguration` sets your own label for the Status
+  screen's closing button.
+
 ## 0.2.0 (2026-11-30)
 
 ### Changed

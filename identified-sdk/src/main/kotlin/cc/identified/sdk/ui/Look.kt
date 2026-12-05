@@ -198,7 +198,7 @@ internal fun DrawScope.splitRing(
 }
 
 /** 22 tick marks across the turning side, filled top to bottom as [progress] grows. */
-internal fun DrawScope.turnTicks(center: Offset, radius: Float, left: Boolean, progress: Float) {
+internal fun DrawScope.turnTicks(center: Offset, radius: Float, left: Boolean, progress: Float, width: Float = 2.4.dp.toPx()) {
     val count = 22
     for (index in 0 until count) {
         val fraction = index / (count - 1f)
@@ -210,7 +210,7 @@ internal fun DrawScope.turnTicks(center: Offset, radius: Float, left: Boolean, p
             Color.White.copy(alpha = if (filled) 1f else .4f),
             Offset(center.x + x * radius * .93f, center.y + y * radius * .93f),
             Offset(center.x + x * radius * 1.07f, center.y + y * radius * 1.07f),
-            2.4.dp.toPx(),
+            width,
             androidx.compose.ui.graphics.StrokeCap.Round,
         )
     }
@@ -240,40 +240,4 @@ internal fun DrawScope.cornerBrackets(rect: Rect, color: Color, width: Float) {
             lineTo(rect.left, rect.bottom - l)
         }
     drawPath(path, color, style = Stroke(width, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-}
-
-/** The selfie brief's face: a head and shoulders inside a dashed accent ring on a soft wash. */
-@Composable
-internal fun FaceOutlineArt(modifier: Modifier = Modifier) {
-    val wash = heroWash()
-    val accent = MaterialTheme.colorScheme.primary
-    val ink = MaterialTheme.colorScheme.onSurface
-    val paper = MaterialTheme.colorScheme.background
-    Canvas(modifier.clearAndSetSemantics {}) {
-        val u = minOf(size.width / 200f, size.height / 170f)
-        val ox = (size.width - 200f * u) / 2
-        val oy = (size.height - 170f * u) / 2
-        fun o(x: Float, y: Float) = Offset(ox + x * u, oy + y * u)
-        drawCircle(wash, 76f * u, o(100f, 86f))
-        drawCircle(
-            accent.copy(alpha = .55f),
-            64f * u,
-            o(100f, 86f),
-            style =
-                Stroke(
-                    2f * u,
-                    pathEffect =
-                        androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3f * u, 7f * u)),
-                ),
-        )
-        val head = Rect(o(68f, 36f), Size(64f * u, 80f * u))
-        drawOval(paper, head.topLeft, head.size)
-        drawOval(ink, head.topLeft, head.size, style = Stroke(2.5f * u))
-        val shoulders =
-            Path().apply {
-                moveTo(o(62f, 152f).x, o(62f, 152f).y)
-                quadraticTo(o(100f, 108f).x, o(100f, 108f).y, o(138f, 152f).x, o(138f, 152f).y)
-            }
-        drawPath(shoulders, ink, style = Stroke(2.5f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-    }
 }

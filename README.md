@@ -9,7 +9,7 @@ selfie, proof of address, review, status and correction flow as the iOS SDK.
 Use Google Maven and Maven Central in the host app’s repository list.
 
 ```kotlin
-dependencies { implementation("cc.identified:identified-sdk:0.2.0") }
+dependencies { implementation("cc.identified:identified-sdk:0.3.0") }
 ```
 
 ## Install (JitPack alternative)
@@ -23,7 +23,7 @@ dependencyResolutionManagement {
 ```
 
 ```kotlin
-dependencies { implementation("com.github.fening:identified-android-sdk:0.2.0") }
+dependencies { implementation("com.github.fening:identified-android-sdk:0.3.0") }
 ```
 
 The host still declares the Android library, Kotlin Android, Compose compiler,
@@ -127,7 +127,9 @@ camera and location permissions; the SDK requests them only when needed.
 submitted, and closed Status. It may return `manual_review`,
 `background_pending`, or another nonterminal status. **Use the signed webhook
 or the server-side case endpoint for the authoritative verification result.**
-`return_url` is ignored by native SDKs.
+`return_url` is ignored by native SDKs. The Status button that closes the flow
+reads "Done" once verified and "Return to <business name>" otherwise, as on the
+web; pass `returnButtonTitle` to `IdentifiedConfiguration` to label it yourself.
 
 `Failed` carries `SessionInvalid`, `SessionExpired`, `NoCamera`, or
 `Unexpected(message)`. Network failures and document refusals offer recovery

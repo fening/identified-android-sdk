@@ -2,6 +2,7 @@ package cc.identified.sdk.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +23,8 @@ internal fun EntryScreen(m: FlowViewModel, s: FlowState) {
     val brandName = s.session?.branding?.displayName?.takeIf { it.isNotEmpty() }
     val brand = brandName ?: c.text("entry.brand_fallback")
     val documents = s.session?.requiredDocuments.orEmpty()
+    val checks = s.session?.requiredChecks.orEmpty()
+    val needsAddress = DocType.proofOfAddress in documents
     Shell(
         m,
         s,
@@ -31,53 +34,29 @@ internal fun EntryScreen(m: FlowViewModel, s: FlowState) {
                 !s.busy,
                 action = m::begin,
             )
-            if (brandName != null) {
-                Text(
-                    c.text("entry.on_behalf", brandName),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = faintTone(),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            Text(
+                c.text("entry.on_behalf", brand),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                color = faintTone(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             IdentityHero()
             Text(
-                c.templateMessage(s.session) { it.entryTitle } ?: c.text("entry.title"),
-                style = MaterialTheme.typography.titleLarge,
+                c.templateMessage(s.session) { it.entryTitle } ?: c.text("entry.title", brand),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 26.sp),
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                c.templateMessage(s.session) { it.entryBody } ?: c.text("entry.body", brand),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                c.templateMessage(s.session) { it.entryBody } ?: c.text("entry.body", if (needsAddress) 4 else 2),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // What the subject needs, as a tonal list.
-            Column(
-                Modifier.fillMaxWidth().clip(cardShape()),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (FlowRules.documentSteps(documents, CapturePhase.DOCUMENTS).isNotEmpty())
-                    NeedRow(NeedIcon.ID, c.text("entry.need.id"), c.text("entry.need.id_detail"))
-                if (DocType.selfie in documents)
-                    NeedRow(NeedIcon.FACE, c.text("entry.need.selfie"), c.text("entry.need.selfie_detail"))
-                if (DocType.proofOfAddress in documents)
-                    NeedRow(NeedIcon.HOME, c.text("entry.need.address"), c.text("entry.need.address_detail"))
-            }
-            Text(
-                c.text(
-                    "entry.small_print",
-                    c.text(
-                        if (DocType.proofOfAddress in documents) "entry.duration_long"
-                        else "entry.duration_short"
-                    ),
-                ),
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            run {
+            // As on the web, the language comes before the list.
+            if (s.availableLanguages.size > 1) {
                 Column {
                     Text(c.text("entry.language"), style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,11 +73,28 @@ internal fun EntryScreen(m: FlowViewModel, s: FlowState) {
                     }
                 }
             }
+            // What the subject needs, as a tonal list.
+            Column(
+                Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.background),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                if (FlowRules.documentSteps(documents, CapturePhase.DOCUMENTS).isNotEmpty())
+                    NeedRow(NeedIcon.ID, c.text("entry.need.id"), c.text("entry.need.id_detail"))
+                if (DocType.selfie in documents || checks.any { it.startsWith("biometric") })
+                    NeedRow(NeedIcon.FACE, c.text("entry.need.selfie"), c.text("entry.need.selfie_detail"))
+                if (needsAddress)
+                    NeedRow(NeedIcon.HOME, c.text("entry.need.address"), c.text("entry.need.address_detail"))
+                if (CheckType.contactEmail in checks)
+                    NeedRow(NeedIcon.MAIL, c.text("entry.need.email"), c.text("entry.need.email_detail"))
+                if (CheckType.contactPhone in checks)
+                    NeedRow(NeedIcon.PHONE, c.text("entry.need.phone"), c.text("entry.need.phone_detail"))
+            }
         }
     }
 }
 
-private enum class NeedIcon { ID, FACE, HOME }
+private enum class NeedIcon { ID, FACE, HOME, MAIL, PHONE }
 
 @Composable
 private fun NeedRow(icon: NeedIcon, title: String, detail: String) {
@@ -154,6 +150,21 @@ private fun NeedRow(icon: NeedIcon, title: String, detail: String) {
                         }
                         drawPath(path, ink, style = stroke)
                     }
+                    NeedIcon.MAIL -> {
+                        drawRoundRect(ink, o(.08f, .2f), androidx.compose.ui.geometry.Size(.84f * w, .6f * w),
+                            androidx.compose.ui.geometry.CornerRadius(.08f * w), style = stroke)
+                        val flap = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(.1f * w, .26f * w)
+                            lineTo(.5f * w, .54f * w)
+                            lineTo(.9f * w, .26f * w)
+                        }
+                        drawPath(flap, ink, style = stroke)
+                    }
+                    NeedIcon.PHONE -> {
+                        drawRoundRect(ink, o(.26f, .06f), androidx.compose.ui.geometry.Size(.48f * w, .88f * w),
+                            androidx.compose.ui.geometry.CornerRadius(.1f * w), style = stroke)
+                        drawLine(ink, o(.44f, .8f), o(.56f, .8f), stroke.width, androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
                 }
             }
         }
@@ -179,21 +190,54 @@ internal fun ConsentScreen(m: FlowViewModel, s: FlowState) {
     var agreed by m.drafts::agreed
     var recognizeInstallation by m.drafts::recognizeInstallation
     var allowMonitoring by m.drafts::allowMonitoring
+    var showsPrivacyDetails by remember { mutableStateOf(false) }
     Shell(
         m,
         s,
         "consent.title",
-        lockup = false,
-        subtitleCopy = c.text("consent.subtitle", ConsentContent.brand(session, c)),
+        subtitle = "consent.subtitle",
         footer = {
             Primary(
                 c.text(if (s.busy) "consent.button_busy" else "consent.button"),
                 agreed && !s.busy,
                 action = { m.consent(c.consentVersion, recognizeInstallation, c.language, allowMonitoring) },
             )
+            Secondary(c.text("consent.cancel"), enabled = !s.busy, action = m::back)
         },
     ) {
-        ConsentContent.sections(session, c).forEach { section ->
+        val rows = ConsentContent.summary(session, c)
+        Surface(shape = reviewPanelShape(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth()) {
+                rows.forEachIndexed { index, (label, value) ->
+                    if (index != 0) HorizontalDivider(color = MaterialTheme.colorScheme.background)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp))
+                        Text(value, modifier = Modifier.weight(1f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+                    }
+                }
+            }
+        }
+        if ("background" in FlowRouting.consentScopes(session)) ScreeningSources(session)
+        TextButton(
+            onClick = { showsPrivacyDetails = !showsPrivacyDetails },
+            contentPadding = PaddingValues(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth().semantics {
+                stateDescription = c.text(if (showsPrivacyDetails) "capture.tips.expanded" else "capture.tips.collapsed")
+            },
+        ) {
+            Text(c.text("consent.summary.details"))
+            Spacer(Modifier.weight(1f))
+            DisclosureChevron(showsPrivacyDetails, 16.dp)
+        }
+        if (showsPrivacyDetails) ConsentContent.sections(session, c).forEach { section ->
             var expanded by remember(section.title) { mutableStateOf(false) }
             Panel {
                 Text(
@@ -228,52 +272,32 @@ internal fun ConsentScreen(m: FlowViewModel, s: FlowState) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
                     )
-                    Text(
-                        if (expanded) "⌃" else "⌄",
-                        modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {},
-                    )
+                    Spacer(Modifier.width(4.dp))
+                    DisclosureChevron(expanded, 14.dp, MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
+        // Optional choices: a checkbox on a tonal card, as on the web.
         if (session.watchlistMonitoringOffered && !session.watchlistMonitoringEnrolled) {
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = allowMonitoring,
-                        onCheckedChange = { allowMonitoring = it },
-                        enabled = !s.busy,
-                        modifier = Modifier.testTag("identified-monitoring-opt-in").semantics {
-                            contentDescription = c.text("monitoring.allow")
-                        },
-                    )
-                    Body(c.text("monitoring.allow"))
-                }
-                Support(c.text("monitoring.explainer"))
-            }
+            ConsentOption(
+                c.text("monitoring.allow"),
+                c.text("monitoring.explainer"),
+                allowMonitoring,
+                !s.busy,
+                "identified-monitoring-opt-in",
+            ) { allowMonitoring = it }
         }
         if (session.appInstallationSignalScope != null) {
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = recognizeInstallation,
-                        onCheckedChange = { recognizeInstallation = it },
-                        enabled = !s.busy,
-                        modifier = Modifier.testTag("identified-installation-opt-in").semantics {
-                            contentDescription = c.text("installation.opt_in")
-                        },
-                    )
-                    Body(c.text("installation.opt_in"))
-                }
-                Support(c.text("installation.explainer"))
-            }
+            ConsentOption(
+                c.text("installation.opt_in"),
+                c.text("installation.explainer"),
+                recognizeInstallation,
+                !s.busy,
+                "identified-installation-opt-in",
+            ) { recognizeInstallation = it }
         }
         Row(
-            Modifier.fillMaxWidth()
-                .background(
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .06f),
-                    MaterialTheme.shapes.large,
-                )
-                .padding(12.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
         ) {
             Checkbox(
@@ -288,8 +312,7 @@ internal fun ConsentScreen(m: FlowViewModel, s: FlowState) {
             val termsColor = MaterialTheme.colorScheme.onSurface
             val agreement =
                 androidx.compose.ui.text.buildAnnotatedString {
-                    append(c.text("consent.agree.prefix"))
-                    append(" ")
+                    append(c.text("consent.agree.prefix", ConsentContent.agreedData(session, c)))
                     pushStringAnnotation("terms", "terms")
                     pushStyle(
                         androidx.compose.ui.text.SpanStyle(
@@ -300,8 +323,7 @@ internal fun ConsentScreen(m: FlowViewModel, s: FlowState) {
                     append(c.text("consent.agree.terms"))
                     pop()
                     pop()
-                    append(" ")
-                    append(c.text("consent.agree.suffix", ConsentContent.agreedData(session, c)))
+                    append(c.text("consent.agree.suffix"))
                 }
             @Suppress("DEPRECATION")
             androidx.compose.foundation.text.ClickableText(
@@ -358,6 +380,71 @@ internal fun TermsScreen(m: FlowViewModel, s: FlowState) {
                     else -> c.text("terms.$i.p$p")
                 }
             )
+        }
+    }
+}
+
+
+/** The background-check sources, listed before the subject agrees. */
+@Composable
+private fun ScreeningSources(session: HostedSession) {
+    val c = LocalCopy.current
+    val rows = buildList {
+        add(c.text("consent.sources.criminal") to c.text("consent.sources.criminal_detail"))
+        add(c.text("consent.sources.watchlist") to c.text("consent.sources.watchlist_detail"))
+        add(c.text("consent.sources.licence") to c.text("consent.sources.licence_detail"))
+        if (DocType.proofOfAddress in session.requiredDocuments)
+            add(c.text("consent.sources.address") to c.text("consent.sources.address_detail"))
+    }
+    Column(Modifier.fillMaxWidth().testTag("identified-screening-sources"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            c.text("consent.sources.intro", ConsentContent.brand(session, c)),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(
+            Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.background),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            rows.forEach { (name, detail) ->
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .semantics(mergeDescendants = true) {},
+                ) {
+                    Text(name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+                    Text(detail, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** An optional choice: a checkbox on a tonal card. */
+@Composable
+private fun ConsentOption(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .toggleable(checked, enabled = enabled, role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = onChange)
+            .padding(16.dp)
+            .testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+            Text(detail, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -32,7 +32,22 @@ internal sealed interface ReviewIssue {
     data object NumberNeedsConfirmation : ReviewIssue
 }
 
-internal data class BackgroundProgress(val pending: Boolean, val count: Int)
+internal enum class ScreeningState(val key: String, val rank: Int) {
+    RUNNING("running", 2),
+    NEEDS_YOU("needs_you", 3),
+    CLEAR("clear", 0),
+    IN_REVIEW("in_review", 1),
+}
+
+/** One search the subject can see, with the two licence searches merged. */
+internal data class ScreeningItem(val kind: String, val state: ScreeningState)
+
+internal data class BackgroundProgress(
+    val pending: Boolean,
+    val count: Int,
+    /** `screeningItems` in `frontend/src/lib/backgroundProgress.ts`. Empty until the report lists searches. */
+    val items: List<ScreeningItem> = emptyList(),
+)
 
 internal data class StatusSummary(
     val kind: StatusKind,
@@ -61,7 +76,32 @@ internal object StatusRules {
         return BackgroundProgress(
             count > 0 || background?.string("status") == "pending" || check.status == "pending",
             count,
+            screeningItems(background?.get("screenings") as? JsonArray ?: JsonArray(emptyList())),
         )
+    }
+
+    private val screeningOrder = listOf("global_watchlist", "driving_licence", "criminal_record", "proof_of_address")
+
+    /** One row per kind, keeping the least finished state. A "consider" verdict reads as in review. */
+    fun screeningItems(screenings: JsonArray): List<ScreeningItem> {
+        val byKind = linkedMapOf<String, ScreeningState>()
+        for (value in screenings) {
+            val screening = value as? JsonObject ?: continue
+            val raw = screening.string("kind") ?: continue
+            val status = screening.string("status")
+            if (status == "cancelled") continue
+            val kind = if (raw == "driving_licence_authority") "driving_licence" else raw
+            val state = when (status) {
+                "pending" -> ScreeningState.RUNNING
+                "awaiting_subject" -> ScreeningState.NEEDS_YOU
+                "clear", "complete" -> ScreeningState.CLEAR
+                else -> ScreeningState.IN_REVIEW
+            }
+            val current = byKind[kind]
+            if (current == null || state.rank > current.rank) byKind[kind] = state
+        }
+        fun rank(kind: String) = screeningOrder.indexOf(kind).let { if (it == -1) screeningOrder.size else it }
+        return byKind.map { ScreeningItem(it.key, it.value) }.sortedWith(compareBy({ rank(it.kind) }, { it.kind }))
     }
 
     fun reviewIssue(c: VerificationCase): ReviewIssue? {
@@ -83,6 +123,16 @@ internal object StatusRules {
         if (!parsed.string("data_mismatch").isNullOrBlank())
             return ReviewIssue.NumberNeedsConfirmation
         return null
+    }
+
+    fun verifiedRegistry(details: HostedSession.IDDetails?, checks: List<VerificationCheck>): String? {
+        if (details?.idType != IDDetailsInput.nationalID) return null
+        val registry = IdCountries.country(details.idCountry).nationalId.registry
+        return registry?.takeIf {
+            it == "NIA" && checks.any { check ->
+                check.checkType == CheckType.biometricFaceMatch && check.provider == "nia" && check.status == "passed"
+            }
+        }
     }
 
     fun summary(c: VerificationCase): StatusSummary {

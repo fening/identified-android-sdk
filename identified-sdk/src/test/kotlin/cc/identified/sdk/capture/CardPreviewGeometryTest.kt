@@ -19,4 +19,11 @@ class CardPreviewGeometryTest {
             assertEquals((crop.height*scale).toFloat(),guide.height,.001f)
         }
     }
+
+    @Test fun portraitCameraFillsALandscapeFrameAtFullWidth() {
+        assertEquals(4.0 / 3, CaptureGeometry.cardFrameAspect(960.0 / 1280), 1e-9)
+        assertEquals(1280.0 / 720, CaptureGeometry.cardFrameAspect(1280.0 / 720), 1e-9)
+        assertEquals(PixelRect(0.0, 280.0, 960.0, 720.0), CaptureGeometry.cardSourceRect(cc.identified.sdk.capture.core.PixelSize(960.0, 1280.0)))
+        assertEquals(PixelRect(0.0, 0.0, 1280.0, 720.0), CaptureGeometry.cardSourceRect(cc.identified.sdk.capture.core.PixelSize(1280.0, 720.0)))
+    }
 }

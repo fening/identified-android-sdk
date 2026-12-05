@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -20,8 +21,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cc.identified.sdk.capture.CaptureKind
 import cc.identified.sdk.capture.CaptureOverrides
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -51,16 +54,22 @@ class FlowIntegrationTest {
                 dispatcher = backend
                 start()
             }
-        val bitmap = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
-        val bytes =
-            ByteArrayOutputStream()
-                .also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                .toByteArray()
-        bitmap.recycle()
+        val card = syntheticPhoto(android.graphics.Color.BLUE)
+        val straight = syntheticPhoto(android.graphics.Color.GREEN)
+        val left = syntheticPhoto(android.graphics.Color.RED)
+        val right = syntheticPhoto(android.graphics.Color.YELLOW)
         CaptureOverrides.frames = { kind ->
-            if (kind == CaptureKind.SELFIE)
-                mapOf("center" to bytes, "left" to bytes, "right" to bytes)
-            else mapOf("image" to bytes)
+            if (kind == CaptureKind.SELFIE) mapOf("center" to straight, "left" to left, "right" to right)
+            else mapOf("image" to card)
+        }
+    }
+
+    private fun syntheticPhoto(color: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        return try {
+            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -196,7 +205,7 @@ class FlowIntegrationTest {
         awaitText("Accueil Canada de Test business")
         awaitText("Welcome details from Test business")
         tapText("Commencer la vérification")
-        compose.onNodeWithText("Consentement et confidentialité").assertExists()
+        compose.onNodeWithText("Avant de continuer").assertExists()
         tap("installation-opt-in")
         tap("consent-toggle")
         tap("continue")
@@ -224,7 +233,7 @@ class FlowIntegrationTest {
         closeSoftKeyboard()
         tap("continue")
         awaitText("Capture test frame")
-        compose.onNodeWithText("Retour").assertExists()
+        compose.onNodeWithContentDescription("Retour").assertExists()
         assertTrue(backend.uploads.isEmpty())
     }
 
@@ -241,8 +250,8 @@ class FlowIntegrationTest {
         tapText("English")
         scenario!!.recreate()
         awaitText("Welcome from Test business")
-        tapText("Begin verification")
-        compose.onNodeWithText("Consent & privacy").assertExists()
+        tapText("Get started")
+        compose.onNodeWithText("Before you continue").assertExists()
         tag("consent-toggle").assertIsOff()
         tag("installation-opt-in").assertIsOff()
         assertFalse(backend.requests.any { it.path == "/api/v1/sessions/consent" })
@@ -251,6 +260,23 @@ class FlowIntegrationTest {
         compose.waitUntil(15_000) { backend.requests.any { it.path == "/api/v1/sessions/consent" } }
         val consent = backend.requests.single { it.path == "/api/v1/sessions/consent" }
         assertEquals("2026-11-23-native", JSONObject(consent.body.clone().readUtf8()).getString("version"))
+    }
+
+    @Test
+    fun manualReviewExplainsTheSafeReasonInTheWorkspaceTimeline() {
+        backend.resumed = true
+        backend.caseStatus = "manual_review"
+        backend.reviewMismatch = true
+        backend.publishedCopy = true
+        launch()
+        awaitText("Submitted to Test business")
+        awaitTag("workspace-review")
+        compose.onNode(hasAnyAncestor(hasTestTag("identified-workspace-review")) and hasText("Review by Test business")).assertExists()
+        compose.onNodeWithText("Document type mismatch").assertExists()
+        compose.onNodeWithText("Selected: Passport").assertExists()
+        compose.onNodeWithText("Detected: Ghana Card").assertExists()
+        compose.onNodeWithText("Review check").assertDoesNotExist()
+        compose.onNodeWithText("DO-NOT-SHOW-1234", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -280,8 +306,8 @@ class FlowIntegrationTest {
         launch()
         tap("language-pt-BR")
         awaitText("Boas-vindas de Test business")
-        tapText("Begin verification")
-        compose.onNodeWithText("Consent & privacy").assertExists()
+        tapText("Get started")
+        compose.onNodeWithText("Before you continue").assertExists()
     }
 
     @Test
@@ -316,9 +342,14 @@ class FlowIntegrationTest {
         tap("begin")
         tap("consent-toggle")
         tap("continue")
-        // "Provide an ID": choosing a type moves on to the details.
+        // "Provide an ID": choose a type, then Next moves on to the details.
         tap("id-type-passport")
+        tap("id-next")
         awaitTag("passport-issuer")
+        tap("dob")
+        tap("dob-confirm")
+        tag("id-number").performTextInput("TEST1234")
+        closeSoftKeyboard()
         tap("continue")
         awaitText("Select your passport issuer.")
         assertFalse(backend.requests.any { it.path == "/api/v1/sessions/metadata" })
@@ -329,7 +360,7 @@ class FlowIntegrationTest {
         awaitText("Capture test frame")
         val first = backend.requests.single { it.path == "/api/v1/sessions/metadata" }
         assertEquals("GBR", JSONObject(first.body.clone().readUtf8()).getJSONObject("metadata").getString("passport_issuer"))
-        tapText("Back")
+        compose.onNodeWithContentDescription("Back").performClick()
         tap("close")
         assertEquals(IdentifiedResult.Cancelled, awaitResult())
 
@@ -341,6 +372,7 @@ class FlowIntegrationTest {
         // Back returns to the ID types without leaving the step.
         compose.onNodeWithContentDescription("Back").performClick()
         tap("id-type-state_id")
+        tap("id-next")
         tag("passport-issuer").assertDoesNotExist()
         tag("id-number").performTextInput("STATE0001")
         closeSoftKeyboard()
@@ -385,7 +417,7 @@ class FlowIntegrationTest {
             awaitText("Choose another photo")
             assertTrue(backend.uploads.isEmpty())
             tap("use-photo")
-            awaitText("Try again")
+            awaitText("Retry upload")
             tap("use-photo")
             awaitText("Just a few quick steps — it takes about a minute.")
             assertEquals(listOf("license_front"), backend.uploads)
@@ -511,12 +543,34 @@ class FlowIntegrationTest {
     @Test
     fun interruptedCaptureRetriesKeepTheSameUploadIds() = runStandardProfile(retry = true)
 
+    private fun saveFlowScreenshot(name: String) {
+        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val output = File(dir)
+        assertTrue(output.isDirectory || output.mkdirs())
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(300)
+        val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            File(output, "flow-standard-$name.png").outputStream().use {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally { bitmap.recycle() }
+    }
+
     private fun runStandardProfile(retry: Boolean) {
         backend.interruptCaptures = retry
+        backend.delayFrontUpload = !retry
+        backend.delaySubmit = !retry
         backend.publishedCopy = !retry
         backend.omitIntroChecklist = !retry
         launch()
+        val captureScreens = !retry
+        if (captureScreens) scenario!!.onActivity { it.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
         tap("begin")
+        awaitText("Before you continue")
+        if (captureScreens) saveFlowScreenshot("consent")
         tap("consent-toggle")
         tap("continue")
         if (!backend.omitIntroChecklist) tap("continue") // checklist to name
@@ -533,25 +587,77 @@ class FlowIntegrationTest {
         tap("continue")
         repeat(2) { index ->
             compose.onNodeWithText("Upload an ID photo").assertDoesNotExist()
+            awaitTag("screen-documents")
+            awaitText(if (index == 0) "Capture the front of the ID" else "Now capture the back of the ID")
+            awaitText("Capture test frame")
+            val live = tag("id-frame").fetchSemanticsNode().boundsInRoot
+            val side = if (index == 0) "front" else "back"
+            if (captureScreens) saveFlowScreenshot("id-$side-guide")
             tapText("Capture test frame")
+            compose.onNodeWithText(if (index == 0) "Capture the front of the ID" else "Now capture the back of the ID")
+                .assertExists()
+            tag("id-frame").performScrollTo()
+            val review = tag("id-frame").fetchSemanticsNode().boundsInRoot
+            assertEquals(live.width, review.width, 1f)
+            assertEquals(4f / 3f, review.width / review.height, .02f)
+            assertEquals(live.height, review.height, 1f)
+            if (captureScreens) saveFlowScreenshot("card-$side-preview")
             tap("use-photo")
-            if (retry && index == 0) tapText("Try again")
+            if (index == 0 && !retry) {
+                awaitText("Running a quick check")
+                tag("id-frame").performScrollTo()
+                val processing = tag("id-frame").fetchSemanticsNode().boundsInRoot
+                assertEquals(live.width, processing.width, 1f)
+                assertEquals(review.height, processing.height, 1f)
+                if (captureScreens) saveFlowScreenshot("card-processing")
+            }
+            if (retry && index == 0) tapText("Retry upload")
         }
+        if (captureScreens) saveFlowScreenshot("selfie-pose-guide")
         tap("open-camera")
         tapText("Capture test frame")
+        tag("retake").performScrollTo()
+        val continueButton = tag("use-photo").fetchSemanticsNode().boundsInRoot
+        val retakeButton = tag("retake").fetchSemanticsNode().boundsInRoot
+        assertEquals(continueButton.width, retakeButton.width, 1f)
+        assertTrue(continueButton.bottom <= retakeButton.top)
+        tag("use-photo").assertTextContains("Continue")
+        tag("retake").assertTextContains("Try again")
+        if (captureScreens) saveFlowScreenshot("selfie-preview")
         tap("use-photo")
         if (retry) {
-            tapText("Try again")
+            tapText("Retry upload")
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithText("Synthetic biometric service unavailable").fetchSemanticsNodes().isNotEmpty()
             }
-            tapText("Try again")
+            tapText("Retry upload")
         }
+        awaitTag("review-photo-license_front")
+        tag("review-photo-license_back").assertExists()
+        // This fixture uses generated color blocks. Keep the production window protection covered separately.
+        scenario!!.onActivity { it.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val selfie = tag("review-photo-selfie").performScrollTo().captureToImage().toPixelMap()
+        val pixel = selfie[selfie.width / 2, selfie.height / 2]
+        assertTrue("Review shows the frontal selfie, not a side capture", pixel.green > .9f && pixel.red < .1f)
+        compose.onNodeWithContentDescription("Edit ID details").assertHasClickAction()
+        if (!retry) {
+            compose.onNodeWithContentDescription("Edit ID details").performScrollTo().performClick()
+            awaitTag("id-number")
+            tap("continue")
+            awaitTag("review-photo-license_front")
+        }
+        if (captureScreens) saveFlowScreenshot("review-accepted-captures")
         tap("submit")
+        if (!retry) {
+            awaitText("Submitting your information")
+            compose.onNodeWithText("You’re almost done with this step.").assertIsDisplayed()
+            saveFlowScreenshot("submitting")
+        }
         if (backend.publishedCopy) {
             awaitText("Submitted to Test business")
             awaitText("Manual review required")
         }
+        if (captureScreens) saveFlowScreenshot("status")
         tap("done")
         assertEquals(IdentifiedResult.Completed("case-1", "manual_review"), awaitResult())
         assertEquals(
@@ -696,6 +802,7 @@ private class FixtureBackend : Dispatcher() {
     @Volatile var screening = false
     @Volatile var includeIdentity = false
     @Volatile var caseStatus = "draft"
+    @Volatile var reviewMismatch = false
     @Volatile var correctionApplied = false
     @Volatile var refuseAddress = false
     @Volatile var requirePhone = false
@@ -716,6 +823,8 @@ private class FixtureBackend : Dispatcher() {
     private var created = false
     private var consent = false
     @Volatile var interruptCaptures = false
+    @Volatile var delayFrontUpload = false
+    @Volatile var delaySubmit = false
     @Volatile var biometricAttempts = 0
     val uploadAttempts = CopyOnWriteArrayList<Pair<String, UUID>>()
     val uploads = CopyOnWriteArrayList<String>()
@@ -751,7 +860,12 @@ private class FixtureBackend : Dispatcher() {
             .put("id", "case-1")
             .put("status", caseStatus)
             .put("documents", JSONArray(documents()))
-            .put("checks", JSONArray())
+            .put("checks", JSONArray().apply {
+                if (reviewMismatch) put(JSONObject()
+                    .put("check_type", "id_document")
+                    .put("status", "manual_review")
+                    .put("result_json", """{"selected_id_type":"passport","detected_id_type":"national_id","data_mismatch":"DO-NOT-SHOW-1234"}"""))
+            })
 
     override fun dispatch(request: RecordedRequest): MockResponse {
         requests += request
@@ -801,7 +915,7 @@ private class FixtureBackend : Dispatcher() {
                     .put("correction_applied", correctionApplied)
                     .put("branding", JSONObject().put("display_name", "Test business"))
                     .apply {
-                        if (issuerFlow) put("id_details", JSONObject()
+                        if (idComplete) put("id_details", JSONObject()
                             .put("dob", "1990-01-02").put("id_type", selectedIdType)
                             .put("id_number", selectedIdNumber).put("passport_issuer", passportIssuer))
                         if (flowLocale != null || publishedCopy || omitIntroChecklist || allowIdPhotoUpload) {
@@ -896,7 +1010,7 @@ private class FixtureBackend : Dispatcher() {
             if (meta.has("first_name")) first = meta.getString("first_name")
             if (meta.has("last_name")) last = meta.getString("last_name")
             if (meta.has("id_number")) idComplete = true
-            if (issuerFlow && meta.has("id_type")) {
+            if (meta.has("id_type")) {
                 selectedIdType = meta.getString("id_type")
                 selectedIdNumber = meta.getString("id_number")
                 passportIssuer = if (selectedIdType == "passport") meta.optString("passport_issuer").ifEmpty { null } else null
@@ -934,7 +1048,9 @@ private class FixtureBackend : Dispatcher() {
             if (interruptCaptures && (slot == "license_front" || slot == "selfie:right")) {
                 return MockResponse().setResponseCode(503).setBody("{\"error\":\"Synthetic upload response lost\"}")
             }
-            return MockResponse().setBody("{\"success\":true}")
+            return MockResponse().setBody("{\"success\":true}").apply {
+                if (delayFrontUpload && slot == "license_front") setBodyDelay(2, TimeUnit.SECONDS)
+            }
         }
         if (path.endsWith("/checks/biometric")) {
             biometricAttempts++
@@ -948,7 +1064,9 @@ private class FixtureBackend : Dispatcher() {
         if (path.endsWith("/submit")) {
             if (requirePhone && !phoneVerified) return MockResponse().setResponseCode(400)
             caseStatus = "manual_review"
-            return response(JSONObject().put("case_id", "case-1").put("status", caseStatus))
+            return response(JSONObject().put("case_id", "case-1").put("status", caseStatus)).apply {
+                if (delaySubmit) setBodyDelay(2, TimeUnit.SECONDS)
+            }
         }
         if (path == "/api/verification/cases/case-1") return response(currentCase())
         if (path.contains("/addresses/"))

@@ -26,6 +26,7 @@ class FilePreparationTest {
         assertArrayEquals(bytes, photo.bytes)
         assertEquals("image/png", photo.mimeType)
         assertEquals(DocumentCaptureSource.FILE_UPLOAD, photo.method)
+        assertEquals(2f, requireNotNull(photo.originalDisplayAspect), 0f)
         val preview = requireNotNull(photo.previewBytes)
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(preview, 0, preview.size, bounds)

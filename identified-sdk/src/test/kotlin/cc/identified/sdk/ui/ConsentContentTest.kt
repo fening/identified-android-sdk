@@ -76,10 +76,10 @@ class ConsentContentTest {
     @Test
     fun agreementAndTermsVersionRetainExactCopy() {
         assertEquals(
-            "I have read and agree to the Terms of use, and I consent to the collection and processing of my identity and biometric data for verification.",
-            copy.text("consent.agree.prefix") +
+            "I agree that Identified may process my identity and biometric data to verify my identity, as set out in the Terms of use and privacy notice.",
+            copy.text("consent.agree.prefix", ConsentContent.agreedData(session(), copy)) +
                 copy.text("consent.agree.terms") +
-                copy.text("consent.agree.suffix", ConsentContent.agreedData(session(), copy)),
+                copy.text("consent.agree.suffix"),
         )
         assertEquals(
             "Terms in force for this session: version 2026-11-23-native. If they change, the version recorded against your session stays the one you agreed to.",

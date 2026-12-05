@@ -14,4 +14,5 @@ internal data class CapturedPhoto(
     val uploadId: UUID = UUID.randomUUID(),
     val mimeType: String = "image/jpeg",
     val previewBytes: ByteArray? = null,
+    val originalDisplayAspect: Float? = null,
 )

@@ -146,6 +146,7 @@ internal data class FlowState(
     val current: VerificationCase? = null,
     val mode: NavigationMode = NavigationMode.FIRST_RUN,
     val busy: Boolean = false,
+    val reviewSubmitting: Boolean = false,
     val preparingIdPhoto: Boolean = false,
     val error: String? = null,
     val errorKey: String? = null,
@@ -231,9 +232,9 @@ internal class FlowViewModel(
         if (mutable.value.result == null) mutable.value = change(mutable.value)
     }
 
-    private fun work(block: suspend () -> Unit) {
+    private fun work(reviewSubmitting: Boolean = false, block: suspend () -> Unit) {
         if (state.value.busy || state.value.result != null) return
-        update { it.copy(busy = true, error = null, errorKey = null) }
+        update { it.copy(busy = true, reviewSubmitting = reviewSubmitting, error = null, errorKey = null) }
         operation =
             viewModelScope.launch {
                 try {
@@ -243,7 +244,7 @@ internal class FlowViewModel(
                 } catch (e: Exception) {
                     handle(e)
                 } finally {
-                    update { it.copy(busy = false) }
+                    update { it.copy(busy = false, reviewSubmitting = false) }
                 }
             }
     }
@@ -622,6 +623,10 @@ internal class FlowViewModel(
         val s = api.currentSession()
         ensureActiveOperation()
         update { it.copy(session = s) }
+        if (previous.path.dropLast(1).lastOrNull() == Route.Step(Destination.Review)) {
+            update { it.copy(path = previous.path.dropLast(1), error = null, errorKey = null) }
+            return
+        }
         val cameraDocument = if (cameraRequested && previous.caseId != null &&
             s.caseId == previous.caseId && s.consentRecorded == true) {
             FlowRouting.cameraDocumentAfterIdDetails(s, previous.mode)
@@ -877,7 +882,7 @@ internal class FlowViewModel(
 
     fun submit(optIn: Boolean, email: String) {
         if (optIn && !ReviewInput.isValidEmail(email)) return errorKey("review.email.invalid")
-        work {
+        work(reviewSubmitting = true) {
             val id = requireCase()
             for (channel in state.value.requiredContacts) {
                 updateContact(channel) { it.copy(verified = null) }

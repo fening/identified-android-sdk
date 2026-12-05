@@ -3,12 +3,19 @@ package cc.identified.sdk
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
-/** Only pass the short-lived session token created by your backend. Never an API key. */
+/**
+ * Only pass the short-lived session token created by your backend. Never an API key.
+ *
+ * [returnButtonTitle] labels the button on the last screen that hands the subject back to your
+ * app. Null follows the hosted flow: "Done" once verified, otherwise "Return to" your business
+ * name as set in the console.
+ */
 @Parcelize
 public data class IdentifiedConfiguration(
     public val sessionToken: String,
     public val baseUrl: String = "https://api.identified.cc",
     public val appearance: Appearance = Appearance(),
+    public val returnButtonTitle: String? = null,
 ) : Parcelable
 
 @Parcelize
