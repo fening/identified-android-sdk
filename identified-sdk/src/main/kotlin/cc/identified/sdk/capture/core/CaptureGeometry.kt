@@ -42,18 +42,42 @@ internal object CaptureGeometry {
         return PixelRect((source.width - w) / 2, (source.height - h) / 2, w, h)
     }
 
-    /** Guide-centred stage coordinates for face framing; never crop with this rect. */
-    fun selfieFramingRect(source: PixelSize, stage: PixelSize): PixelRect? {
-        return aspectFitStageRect(source, stage)
-    }
+    /**
+     * Guide-centred stage coordinates for face framing; never crop with this rect. A fitted
+     * stage includes letterbox space; a filled one (the inline frame) is the part of the
+     * camera picture it shows.
+     */
+    fun selfieFramingRect(source: PixelSize, stage: PixelSize, fill: Boolean = false): PixelRect? =
+        if (fill) visibleRect(source, stage) else aspectFitStageRect(source, stage)
+
+    /** The inline selfie frame on a phone is never taller than square, as on the web. */
+    const val minSelfieFrameAspect = 1.0
+
+    /** A portrait camera fills a square frame, trimmed top and bottom; a landscape one shows whole. */
+    fun selfieFrameAspect(sourceAspect: Double): Double =
+        if (sourceAspect.isFinite() && sourceAspect > 0) max(sourceAspect, minSelfieFrameAspect) else minSelfieFrameAspect
 
     /** The raised guide plus bleed, bounded to actual camera pixels. */
-    fun selfieCaptureRect(source: PixelSize, stage: PixelSize): PixelRect? {
-        val virtual = selfieFramingRect(source, stage) ?: return null
+    fun selfieCaptureRect(source: PixelSize, stage: PixelSize, fill: Boolean = false): PixelRect? {
+        val virtual = selfieFramingRect(source, stage, fill) ?: return null
         val side = min(2 * ringFraction * min(virtual.width, virtual.height) * 1.2,
             min(source.width, source.height))
         return PixelRect((virtual.midX - side / 2).coerceIn(0.0, source.width - side),
             (virtual.midY - side / 2).coerceIn(0.0, source.height - side), side, side)
+    }
+
+    /** The ID viewfinder is never narrower than 4:3 landscape (web `MIN_CARD_FRAME_ASPECT`). */
+    const val minCardFrameAspect = 4.0 / 3.0
+
+    /** A landscape camera shows whole; a portrait phone camera fills a 4:3 landscape frame. */
+    fun cardFrameAspect(sourceAspect: Double): Double =
+        if (sourceAspect.isFinite() && sourceAspect > 0) max(sourceAspect, minCardFrameAspect) else minCardFrameAspect
+
+    /** What the ID frame shows, and so what is analysed and kept: all of it, or a centred band. */
+    fun cardSourceRect(source: PixelSize): PixelRect? {
+        if (!(source.width > 0 && source.height > 0)) return null
+        val height = min(source.height, source.width / cardFrameAspect(source.width / source.height))
+        return PixelRect(0.0, (source.height - height) / 2, source.width, height)
     }
 
     fun visibleRect(source: PixelSize, view: PixelSize): PixelRect? {

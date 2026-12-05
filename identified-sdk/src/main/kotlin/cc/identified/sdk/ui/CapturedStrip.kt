@@ -24,7 +24,10 @@ internal fun CapturedStrip(captures: AcceptedCaptures) {
     val c = LocalCopy.current
     val shape =
         RoundedCornerShape((LocalAppearance.current.cornerRadius.coerceAtLeast(0f) * .375f).dp)
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("identified-captured-strip")) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 16.dp).testTag("identified-captured-strip"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         Text(
             c.text("captured.title"),
@@ -33,8 +36,8 @@ internal fun CapturedStrip(captures: AcceptedCaptures) {
             modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
         )
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
             items.forEach { item ->
                 val label = docLabel(item.docType, c)

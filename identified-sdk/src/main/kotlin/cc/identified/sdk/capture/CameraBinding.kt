@@ -32,6 +32,7 @@ internal class CameraBinding(
     private val feedback: (CaptureFeedback) -> Unit,
     private val state: (CameraRunState) -> Unit,
     private val captured: (Map<String, CapturedPhoto>) -> Unit,
+    private val onPreviewAspect: ((Float) -> Unit)? = null,
 ) {
     private val main = ContextCompat.getMainExecutor(context)
     private val executor = Executors.newSingleThreadExecutor()
@@ -60,6 +61,12 @@ internal class CameraBinding(
     private var loggedGeometry = false
     @Volatile private var view = PixelSize(0.0, 0.0)
 
+    /** The inline selfie frame resizes once the source aspect is known. */
+    fun resize(width: Int, height: Int) {
+        processor.fillsView = true
+        if (width > 0 && height > 0) view = PixelSize(width.toDouble(), height.toDouble())
+    }
+
     fun start() {
         view = PixelSize(previewView.width.toDouble(), previewView.height.toDouble())
         providerFuture.addListener(
@@ -84,8 +91,12 @@ internal class CameraBinding(
                             )
                             .setResolutionStrategy(
                                 ResolutionStrategy(
-                                    if (kind != CaptureKind.DOCUMENT) Size(1280, 960)
-                                    else Size(1920, 1080),
+                                    // The selfie is taken from this stream, so ask for the web's 1920x1440.
+                                    when (kind) {
+                                        CaptureKind.SELFIE -> Size(1920, 1440)
+                                        CaptureKind.CARD -> Size(1280, 960)
+                                        CaptureKind.DOCUMENT -> Size(1920, 1080)
+                                    },
                                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
                                 )
                             )
@@ -156,6 +167,13 @@ internal class CameraBinding(
                         group.addUseCase(photo!!)
                     }
                     val camera = p.bindToLifecycle(owner, selector, group.build())
+                    if (onPreviewAspect != null) pv.resolutionInfo?.let { info ->
+                        val resolution = info.resolution
+                        val quarterTurn = info.rotationDegrees % 180 != 0
+                        val width = if (quarterTurn) resolution.height else resolution.width
+                        val height = if (quarterTurn) resolution.width else resolution.height
+                        if (width > 0 && height > 0) onPreviewAspect.invoke(width.toFloat() / height)
+                    }
                     CameraGeometryDiagnostics.bound(kind, previewView.width, previewView.height,
                         camera.cameraInfo.zoomState.value?.zoomRatio,
                         camera.cameraInfo.zoomState.value?.minZoomRatio,
@@ -218,10 +236,11 @@ internal class CameraBinding(
                 detector.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener(
                     java.util.concurrent.Executor { it.run() }
                 ) { task ->
-                    finishFrame(bitmap, now, if (task.isSuccessful) task.result else emptyList())
+                    if (task.isSuccessful) finishFrame(bitmap, now, task.result)
+                    else finishFrame(bitmap, now, emptyList(), detectorFailed = true)
                 }
             } catch (_: Exception) {
-                finishFrame(bitmap, now, emptyList())
+                finishFrame(bitmap, now, emptyList(), detectorFailed = true)
             }
         } else finishFrame(bitmap, now, emptyList())
     }
@@ -230,11 +249,12 @@ internal class CameraBinding(
         bitmap: Bitmap,
         now: Long,
         faces: List<com.google.mlkit.vision.face.Face>,
+        detectorFailed: Boolean = false,
     ) {
         try {
             if (!alive.get()) return
             val output =
-                synchronized(processor) { processor.process(bitmap, view, now / 1000.0, faces).copy(sourceAspect = bitmap.width.toFloat() / bitmap.height) }
+                synchronized(processor) { processor.process(bitmap, view, now / 1000.0, faces, detectorFailed).copy(sourceAspect = bitmap.width.toFloat() / bitmap.height) }
             main.execute {
                 if (!alive.get()) return@execute
                 if (kind == CaptureKind.DOCUMENT) {
@@ -286,7 +306,7 @@ internal class CameraBinding(
                                 var bitmap: Bitmap? = null
                                 try {
                                     if (!alive.get()) return@execute
-                                    bitmap = CameraPixels.photo(image, bounded = kind == CaptureKind.DOCUMENT)
+                                    bitmap = CameraPixels.photo(image, bounded = true)
                                     val bytes = if (kind == CaptureKind.DOCUMENT)
                                         CameraPixels.documentStill(bitmap, view, expectedPage)
                                     else CameraPixels.still(bitmap, view, kind)

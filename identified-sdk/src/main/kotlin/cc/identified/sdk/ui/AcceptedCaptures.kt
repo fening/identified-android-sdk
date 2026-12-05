@@ -30,7 +30,7 @@ internal class AcceptedCaptures {
         val thumbnail =
             if (pdf) null
             else {
-                runCatching { thumbnail(data) }.getOrNull() ?: return
+                runCatching { captureThumbnail(data) }.getOrNull() ?: return
             }
         val entry = AcceptedCapture(docType, thumbnail, pdf)
         items =
@@ -42,38 +42,38 @@ internal class AcceptedCaptures {
     fun clear() {
         items = emptyList()
     }
+}
 
-    private fun thumbnail(data: ByteArray): ByteArray? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2
-        val bitmap =
-            BitmapFactory.decodeByteArray(
-                data,
-                0,
-                data.size,
-                BitmapFactory.Options().apply { inSampleSize = sample },
-            ) ?: return null
-        var scaled: Bitmap? = null
-        try {
-            val scale = minOf(1f, 320f / maxOf(bitmap.width, bitmap.height))
-            val thumbnailBitmap =
-                Bitmap.createScaledBitmap(
-                    bitmap,
-                    (bitmap.width * scale).roundToInt().coerceAtLeast(1),
-                    (bitmap.height * scale).roundToInt().coerceAtLeast(1),
-                    true,
-                )
-            scaled = thumbnailBitmap
-            return ByteArrayOutputStream().use { output ->
-                if (!thumbnailBitmap.compress(Bitmap.CompressFormat.JPEG, 75, output)) return null
-                output.toByteArray().takeIf { it.size <= 128 * 1024 }
-            }
-        } finally {
-            if (scaled !== bitmap) scaled?.recycle()
-            bitmap.recycle()
+internal fun captureThumbnail(data: ByteArray): ByteArray? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2
+    val bitmap =
+        BitmapFactory.decodeByteArray(
+            data,
+            0,
+            data.size,
+            BitmapFactory.Options().apply { inSampleSize = sample },
+        ) ?: return null
+    var scaled: Bitmap? = null
+    try {
+        val scale = minOf(1f, 320f / maxOf(bitmap.width, bitmap.height))
+        val thumbnailBitmap =
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        scaled = thumbnailBitmap
+        return ByteArrayOutputStream().use { output ->
+            if (!thumbnailBitmap.compress(Bitmap.CompressFormat.JPEG, 75, output)) return null
+            output.toByteArray().takeIf { it.size <= 128 * 1024 }
         }
+    } finally {
+        if (scaled !== bitmap) scaled?.recycle()
+        bitmap.recycle()
     }
 }

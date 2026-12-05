@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.espresso.Espresso.pressBack
@@ -15,6 +17,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cc.identified.sdk.capture.CaptureOverrides
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -65,10 +71,10 @@ class HostedUiScreenshotTest {
         // This applies only to synthetic records launched by this instrumentation test.
         scenario!!.onActivity { it.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
         if (scene == "entry" || scene == "consent") {
-            awaitNode(hasText("Begin verification"))
+            awaitNode(hasText("Get started"))
             if (scene == "consent") tapContinue()
         } else if (scene != "status") {
-            awaitNode(hasText("Continue verification"))
+            awaitNode(hasText("Continue"))
             tapContinue()
             awaitNode(hasTestTag("identified-continue") and isEnabled())
             if (stopAtChecklist) return
@@ -78,7 +84,7 @@ class HostedUiScreenshotTest {
                 try {
                     tapContinue()
                     awaitNode(hasText("Capture test frame"))
-                    compose.onNodeWithText("Back").performClick()
+                    compose.onNodeWithContentDescription("Back").performClick()
                     awaitNode(hasTestTag("identified-open-camera"))
                 } finally {
                     CaptureOverrides.frames = previous
@@ -86,12 +92,12 @@ class HostedUiScreenshotTest {
             } else if (scene != "checklist") tapContinue()
         }
         val title = mapOf(
-            "entry" to "Verify your identity", "consent" to "Consent & privacy",
-            "checklist" to "Verify your identity", "name" to "Your name", "id" to "Your ID details",
-            "documents" to "Front of ID", "selfie" to "Let’s make sure it’s you",
-            "address" to "Proof of address", "review" to "Review & submit", "status" to "Manual review required"
+            "entry" to "Verify your identity", "consent" to "Before you continue",
+            "checklist" to "Verify your identity", "name" to "Your name", "id" to "Your Ghana Card details",
+            "documents" to "Capture the front of the ID", "selfie" to "Let’s make sure it’s you",
+            "address" to "Proof of address", "review" to "Check your information", "status" to "You’ve completed the form"
         ).getValue(scene)
-        awaitNode(hasText(title))
+        awaitNode(hasText(title, substring = scene == "entry"))
         if (scene == "review") awaitNode(hasTestTag("identified-submit") and isEnabled())
         if (scene == "status") awaitNode(hasTestTag("identified-done") and isEnabled())
         compose.waitForIdle()
@@ -105,9 +111,34 @@ class HostedUiScreenshotTest {
             awaitNode(hasTestTag("identified-dob-dialog"))
             compose.waitForIdle()
         }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.waitForIdleSync()
+        saveScreenshot("$scheme-$scene${if (datePicker) "-datepicker" else ""}")
+        compose.onAllNodes(hasText("STEP", substring = true) and
+            SemanticsMatcher("legacy step header") { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any {
+                    it.text.matches(Regex("STEP [0-9]+ OF [0-9]+"))
+                }
+            }).assertCountEquals(0)
+        if (scene == "consent") {
+            compose.onNodeWithText("We collect").assertIsDisplayed()
+            compose.onNodeWithText("Read the full privacy details").assertIsDisplayed()
+            compose.onNodeWithText("Human review").assertDoesNotExist()
+            compose.onNodeWithText("Accept and continue").assertIsNotEnabled()
+        }
+        if (scene == "documents") {
+            compose.onNodeWithText("Capture the front of the ID")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Step 3 of 5"))
+            compose.onNodeWithText("STEP 3 OF 5").assertDoesNotExist()
+            compose.onNodeWithText("Fit the card inside the corners").assertDoesNotExist()
+        }
+        if (scene == "documents" || scene == "selfie") {
+            // The footer keeps the action reachable on compact screens with enlarged text.
+            compose.onNodeWithTag("identified-open-camera").assertIsDisplayed()
+        }
+    }
+
+    private fun saveScreenshot(name: String) {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
             ?.let(::File) ?: File(context.externalMediaDirs.first { it != null }, "hosted-ui-screenshots")
         assertTrue("Cannot create screenshot directory $output", output.isDirectory || output.mkdirs())
@@ -118,14 +149,57 @@ class HostedUiScreenshotTest {
         SystemClock.sleep(500)
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot()) { "Native screenshot unavailable" }
         try {
-            File(output, "$scheme-$scene${if (datePicker) "-datepicker" else ""}.png").outputStream().use {
+            File(output, "$name.png").outputStream().use {
                 assertTrue("PNG encoding failed", bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
         } finally { bitmap.recycle() }
-        if (scene == "documents" || scene == "selfie") {
-            // The footer keeps the action reachable on compact screens with enlarged text.
-            compose.onNodeWithTag("identified-open-camera").assertIsDisplayed()
-        }
+    }
+
+    @Test fun light_selfie_live() {
+        CaptureOverrides.frames = null
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation.grantRuntimePermission(
+            instrumentation.targetContext.packageName, android.Manifest.permission.CAMERA)
+        launch("selfie", "light")
+        compose.onNodeWithText("Get started").performScrollTo().performClick()
+        // The hosted selfie camera sits inside the page, in its rounded frame.
+        awaitNode(hasTestTag("identified-selfie-frame"))
+        compose.onNodeWithTag("identified-selfie-frame").assertIsDisplayed()
+        saveScreenshot("light-selfie-live")
+    }
+
+    @Test fun reviewUsesHostedTextAndHorizontalIdentityRows() {
+        launch("review", "light")
+        compose.onNodeWithText("Make sure everything is right before you submit.").assertIsDisplayed()
+        compose.onNodeWithText("Check your information")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Step 5 of 5"))
+        compose.onNodeWithText("STEP 5 OF 5").assertDoesNotExist()
+        val label = compose.onNodeWithText("Ghana Card").fetchSemanticsNode().boundsInRoot
+        val value = compose.onNodeWithText("GHA-123456789-0").fetchSemanticsNode().boundsInRoot
+        assertTrue("The label and value are on the same horizontal row", label.right < value.left &&
+            label.top < value.bottom && value.top < label.bottom)
+        compose.onNodeWithText("2 Jan 1990").assertIsDisplayed()
+        compose.onNodeWithText("ID front").assertExists()
+        compose.onNodeWithText("ID back").assertExists()
+        compose.onNodeWithText("Selfie").assertExists()
+        compose.onNodeWithTag("identified-submit").assertTextContains("Submit")
+    }
+
+    @Test fun manualReviewUsesTopAlignedHostedTimeline() {
+        launch("status", "light")
+        val title = compose.onNodeWithText("You’ve completed the form").fetchSemanticsNode().boundsInRoot
+        // The web header: 16dp + a 40dp row + 16dp, so the heading starts 72dp below the page top
+        // (the screen's own top, inside the system bars).
+        val page = compose.onNode(SemanticsMatcher("hosted screen") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("identified-screen-") == true
+        }).fetchSemanticsNode().boundsInRoot
+        val density = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        assertEquals(72f, (title.top - page.top) / density, 4f)
+        compose.onNodeWithText("A person at Test business is taking a look.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Review by Test business").assertIsDisplayed()
+        compose.onNodeWithText("Today,", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("ID checked with NIA").assertDoesNotExist()
+        compose.onNodeWithTag("identified-done").assertTextContains("Done")
     }
 
     @Test fun checklistPhotographsNextIDSideInOneTap() {
@@ -137,9 +211,15 @@ class HostedUiScreenshotTest {
             awaitNode(hasText("Capture test frame"))
             compose.onNodeWithTag("identified-open-camera").assertDoesNotExist()
             scenario!!.recreate()
+            val granted = cc.identified.sdk.capture.hasCameraPermission(InstrumentationRegistry.getInstrumentation().targetContext)
+            if (granted) {
+                awaitNode(hasText("Capture test frame"))
+                pressBack()
+            } else {
+                compose.onNodeWithText("Capture test frame").assertDoesNotExist()
+            }
             awaitNode(hasTestTag("identified-open-camera"))
-            compose.onNodeWithText("Back of ID").assertIsDisplayed()
-            compose.onNodeWithText("Capture test frame").assertDoesNotExist()
+            compose.onNodeWithText("Now capture the back of the ID").assertIsDisplayed()
             pressBack()
             awaitNode(hasText("Photograph back of ID") and isEnabled())
         } finally {
@@ -151,8 +231,10 @@ class HostedUiScreenshotTest {
     @Test fun checklistOffersFileChoiceWithoutOpeningTheCamera() {
         launch("documents-upload", "light", stopAtChecklist = true)
         compose.onNodeWithText("Continue").performClick()
-        awaitNode(hasText("Upload an ID photo"))
-        compose.onNodeWithTag("identified-open-camera").assertIsDisplayed()
+        val granted = cc.identified.sdk.capture.hasCameraPermission(InstrumentationRegistry.getInstrumentation().targetContext)
+        awaitNode(hasText(if (granted) "Upload instead" else "Upload an ID photo"))
+        if (granted) compose.onNodeWithTag("identified-shutter").assertExists()
+        else compose.onNodeWithTag("identified-open-camera").assertIsDisplayed()
         compose.onNodeWithText("Capture test frame").assertDoesNotExist()
         assertTrue(fixture.unexpected.isEmpty())
     }
@@ -229,7 +311,13 @@ class HostedUiScreenshotTest {
         launch("name", "light")
         pressBack()
         awaitNode(hasText("Continue") and isEnabled())
-        compose.onNodeWithTag("identified-close").performClick()
+        // No close button, as on the web: Back from the first screen leaves the flow.
+        repeat(10) {
+            if (scenario!!.state != Lifecycle.State.DESTROYED) {
+                androidx.test.espresso.Espresso.pressBackUnconditionally()
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            }
+        }
         compose.waitUntil(20_000) { scenario!!.state == Lifecycle.State.DESTROYED }
         val result = scenario!!.result
         assertEquals(Activity.RESULT_OK, result.resultCode)
@@ -294,6 +382,10 @@ private class ScreenshotBackend(private val scene: String) : Dispatcher() {
     }
 
     companion object {
+        private val submittedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date()) + ".123456Z"
+
         private val sessions = mapOf(
             "entry" to """{"data":{"id":"ui-session","subject_ref":"synthetic-ui-person","profile_key":"standard_identity","status":"active","required_documents":["license_front","license_back","selfie"],"required_checks":["id_document","biometric_liveness","biometric_face_match"],"collect_name":true,"allowed_id_types":["national_id","passport","drivers_license"],"first_name":"Ama","last_name":"Mensah","identity_name_complete":true,"identity_details_complete":true,"id_details":{"dob":"1990-01-02","id_type":"national_id","id_number":"GHA-123456789-0"},"branding":{"display_name":"Test business"}}}""",
             "consent" to """{"data":{"id":"ui-session","subject_ref":"synthetic-ui-person","profile_key":"standard_identity","status":"active","required_documents":["license_front","license_back","selfie"],"required_checks":["id_document","biometric_liveness","biometric_face_match"],"collect_name":true,"allowed_id_types":["national_id","passport","drivers_license"],"first_name":"Ama","last_name":"Mensah","identity_name_complete":true,"identity_details_complete":true,"id_details":{"dob":"1990-01-02","id_type":"national_id","id_number":"GHA-123456789-0"},"branding":{"display_name":"Test business"}}}""",
@@ -314,7 +406,7 @@ private class ScreenshotBackend(private val scene: String) : Dispatcher() {
             "selfie" to """{"data":{"id":"ui-case","status":"draft","required_documents":["license_front","license_back","selfie"],"documents":[{"id":"license_front","doc_type":"license_front","status":"uploaded"},{"id":"license_back","doc_type":"license_back","status":"uploaded"}],"checks":[]}}""",
             "address" to """{"data":{"id":"ui-case","status":"draft","required_documents":["license_front","license_back","selfie","proof_of_address"],"documents":[{"id":"license_front","doc_type":"license_front","status":"uploaded"},{"id":"license_back","doc_type":"license_back","status":"uploaded"},{"id":"selfie-left","doc_type":"selfie","capture_role":"left","status":"uploaded"},{"id":"selfie-right","doc_type":"selfie","capture_role":"right","status":"uploaded"},{"id":"selfie-center","doc_type":"selfie","capture_role":"center","status":"uploaded"}],"checks":[]}}""",
             "review" to """{"data":{"id":"ui-case","status":"draft","required_documents":["license_front","license_back","selfie"],"documents":[{"id":"license_front","doc_type":"license_front","status":"uploaded"},{"id":"license_back","doc_type":"license_back","status":"uploaded"},{"id":"selfie-left","doc_type":"selfie","capture_role":"left","status":"uploaded"},{"id":"selfie-right","doc_type":"selfie","capture_role":"right","status":"uploaded"},{"id":"selfie-center","doc_type":"selfie","capture_role":"center","status":"uploaded"}],"checks":[]}}""",
-            "status" to """{"data":{"id":"ui-case","status":"manual_review","required_documents":["license_front","license_back","selfie"],"documents":[{"id":"license_front","doc_type":"license_front","status":"uploaded"},{"id":"license_back","doc_type":"license_back","status":"uploaded"},{"id":"selfie-left","doc_type":"selfie","capture_role":"left","status":"uploaded"},{"id":"selfie-right","doc_type":"selfie","capture_role":"right","status":"uploaded"},{"id":"selfie-center","doc_type":"selfie","capture_role":"center","status":"uploaded"}],"checks":[]}}""",
+            "status" to """{"data":{"id":"ui-case","status":"manual_review","submitted_at":"$submittedAt","required_documents":["license_front","license_back","selfie"],"documents":[{"id":"license_front","doc_type":"license_front","status":"uploaded"},{"id":"license_back","doc_type":"license_back","status":"uploaded"},{"id":"selfie-left","doc_type":"selfie","capture_role":"left","status":"uploaded"},{"id":"selfie-right","doc_type":"selfie","capture_role":"right","status":"uploaded"},{"id":"selfie-center","doc_type":"selfie","capture_role":"center","status":"uploaded"}],"checks":[]}}""",
         )
     }
 }

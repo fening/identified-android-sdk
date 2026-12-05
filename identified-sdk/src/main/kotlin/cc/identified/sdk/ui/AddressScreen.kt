@@ -167,7 +167,7 @@ internal fun AddressScreen(m: FlowViewModel, s: FlowState) {
                         c.text("poa.address.right"),
                         !s.busy,
                         "identified-confirm-address",
-                        m::confirmCandidate,
+                        action = m::confirmCandidate,
                     )
                     Secondary(c.text("poa.address.change_it"), !s.busy) {
                         m.clearCandidate()

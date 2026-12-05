@@ -29,6 +29,7 @@ internal fun Primary(
     text: String,
     enabled: Boolean = true,
     tag: String = "identified-continue",
+    minHeight: androidx.compose.ui.unit.Dp = 50.dp,
     action: () -> Unit,
 ) {
     val interaction = remember {
@@ -41,7 +42,7 @@ internal fun Primary(
         enabled = enabled,
         modifier =
             Modifier.fillMaxWidth()
-                .heightIn(min = 50.dp)
+                .heightIn(min = minHeight)
                 .testTag(tag)
                 .graphicsLayer {
                     scaleX = if (pressed) .97f else 1f
@@ -62,11 +63,17 @@ internal fun Primary(
 }
 
 @Composable
-internal fun Secondary(text: String, enabled: Boolean = true, tag: String = "", action: () -> Unit) {
+internal fun Secondary(
+    text: String,
+    enabled: Boolean = true,
+    tag: String = "",
+    minHeight: androidx.compose.ui.unit.Dp = 50.dp,
+    action: () -> Unit,
+) {
     OutlinedButton(
         onClick = action,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag)),
+        modifier = Modifier.fillMaxWidth().heightIn(min = minHeight).then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag)),
         shape = CircleShape,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -138,7 +145,7 @@ internal fun ErrorMessage(state: FlowState) {
 }
 
 @Composable
-internal fun Loading(text: String, onClose: (() -> Unit)? = null, detail: String? = null) {
+internal fun Loading(text: String, detail: String? = null) {
     Column(
         Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -161,10 +168,6 @@ internal fun Loading(text: String, onClose: (() -> Unit)? = null, detail: String
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
-        if (onClose != null)
-            TextButton(onClick = onClose, modifier = Modifier.testTag("identified-close")) {
-                Text(LocalCopy.current.text("flow.close"))
-            }
     }
 }
 
@@ -179,14 +182,7 @@ internal fun Processing(keys: List<String>, detail: String?, onClose: () -> Unit
         }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (LocalAppearance.current.showsLockup) BrandLockup()
-            Spacer(Modifier.weight(1f))
-            NavigationIcon(c.text("flow.close"), true, true, "identified-close", onClose)
-        }
+        FlowHeader(onBack = null, backEnabled = false, branding = null, showsBrand = false)
         Column(
             Modifier.weight(1f)
                 .fillMaxWidth()
@@ -352,16 +348,19 @@ internal fun SelectionField(
                         1.dp.toPx(),
                     )
                 } else {
-                    path.moveTo(size.width * .25f, size.height * .4f)
-                    path.lineTo(size.width * .5f, size.height * .65f)
-                    path.lineTo(size.width * .75f, size.height * .4f)
+                    // The web's "m7 10 5 5 5-5" in a 24 box, stroke 1.8, drawn at 18dp.
+                    val u = size.width / 24f
+                    path.moveTo(7 * u, 10 * u)
+                    path.lineTo(12 * u, 15 * u)
+                    path.lineTo(17 * u, 10 * u)
                     drawPath(
                         path,
                         ink,
                         style =
                             androidx.compose.ui.graphics.drawscope.Stroke(
-                                1.5.dp.toPx(),
+                                1.8f * u,
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
                             ),
                     )
                 }
@@ -392,7 +391,7 @@ internal fun webSurface(): Color =
 /** The welcome illustration: an ID card in a soft wash, with a small check. */
 @Composable
 internal fun IdentityHero() {
-    val accent = MaterialTheme.colorScheme.primary
+    val info = infoTone()
     val wash = heroWash()
     val card = MaterialTheme.colorScheme.background
     val soft = accentSoft()
@@ -415,19 +414,30 @@ internal fun IdentityHero() {
         listOf(52f to 30f, 61f to 22f, 70f to 26f).forEach { (y, w) ->
             drawRoundRect(line, o(54f, y), sz(w, 4f), androidx.compose.ui.geometry.CornerRadius(2f * u))
         }
-        drawCircle(accent, 15f * u, o(93f, 85f))
+        // `WelcomeArt`: a blue shield with a tick beside the card.
+        val shield =
+            androidx.compose.ui.graphics.Path().apply {
+                moveTo(96f * u, 30f * u)
+                lineTo(114f * u, 37f * u)
+                lineTo(114f * u, 50f * u)
+                cubicTo(114f * u, 61f * u, 106f * u, 69f * u, 96f * u, 72f * u)
+                cubicTo(86f * u, 69f * u, 78f * u, 61f * u, 78f * u, 50f * u)
+                lineTo(78f * u, 37f * u)
+                close()
+            }
+        drawPath(shield, info)
         val check =
             androidx.compose.ui.graphics.Path().apply {
-                moveTo(87f * u, 85f * u)
-                lineTo(91.5f * u, 89.5f * u)
-                lineTo(99f * u, 81f * u)
+                moveTo(88f * u, 50f * u)
+                lineTo(94f * u, 56f * u)
+                lineTo(105f * u, 44f * u)
             }
         drawPath(
             check,
             Color.White,
             style =
                 androidx.compose.ui.graphics.drawscope.Stroke(
-                    2.4f * u,
+                    3.5f * u,
                     cap = androidx.compose.ui.graphics.StrokeCap.Round,
                     join = androidx.compose.ui.graphics.StrokeJoin.Round,
                 ),
@@ -448,12 +458,18 @@ internal fun DocumentRow(
     enabled: Boolean = true,
     onReplace: () -> Unit = {},
 ) {
-    val success = Color(LocalPalette.current.success)
-    Panel(
-        color =
-            if (LocalPalette.current == Palette.Light) webSurface()
-            else MaterialTheme.colorScheme.surface
-    ) {
+    val light = LocalPalette.current == Palette.Light
+    // The web's checklist (Checklist.tsx): a #F6F6F6 card, a slate #E2E8F0 number disc,
+    // and a #F1F5F9 disc with slate #1E293B ink once done (not the success green).
+    val doneInk = if (light) Color(0xFF1E293B) else Color(LocalPalette.current.success)
+    val discFill =
+        when {
+            light && complete -> Color(0xFFF1F5F9)
+            light -> Color(0xFFE2E8F0)
+            complete -> Color(LocalPalette.current.success).copy(alpha = .12f)
+            else -> MaterialTheme.colorScheme.outline
+        }
+    Panel(color = MaterialTheme.colorScheme.surface) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -461,17 +477,16 @@ internal fun DocumentRow(
         ) {
             Box(
                 Modifier.size(44.dp)
-                    .background(
-                        if (complete) success.copy(alpha = .12f)
-                        else MaterialTheme.colorScheme.outline,
-                        CircleShape,
-                    ),
+                    .background(discFill, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     if (complete) "✓" else number.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (complete) success else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    ),
+                    color = if (complete) doneInk else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.clearAndSetSemantics {},
                 )
             }
@@ -498,8 +513,13 @@ internal fun DocumentRow(
             }
             Text(
                 status,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (complete) success else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight =
+                        if (complete) androidx.compose.ui.text.font.FontWeight.Medium
+                        else androidx.compose.ui.text.font.FontWeight.Normal,
+                ),
+                color = if (complete) doneInk else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.widthIn(max = 90.dp),
             )
         }
@@ -535,47 +555,6 @@ internal fun Support(text: String) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-@Composable
-internal fun ReviewRows(items: List<cc.identified.sdk.core.ChecklistItem>) {
-    // Hosted Review uses one divided card, unlike the separate numbered checklist cards.
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        Column {
-            items.forEachIndexed { index, item ->
-                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        docLabel(item.key, LocalCopy.current),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        (if (item.complete) "✓  " else "") +
-                            LocalCopy.current.text(
-                                if (item.complete) "review.captured" else "review.missing"
-                            ),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
-                        color =
-                            Color(
-                                if (item.complete) LocalPalette.current.success
-                                else LocalPalette.current.error
-                            ),
-                        modifier = Modifier.widthIn(max = 110.dp),
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -633,6 +612,7 @@ internal fun StatusCard(
     note: String? = null,
     active: Boolean = false,
     tone: Color = Color(LocalPalette.current.success),
+    items: List<ScreeningItem> = emptyList(),
 ) {
     val card: @Composable ColumnScope.() -> Unit = {
         Row(
@@ -681,6 +661,10 @@ internal fun StatusCard(
                 color = tone,
                 trackColor = tone.copy(alpha = .12f),
             )
+        items.forEach { item ->
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            ScreeningRow(item)
+        }
         if (note != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Text(
@@ -691,6 +675,52 @@ internal fun StatusCard(
         }
     }
     if (active) TintedPanel(content = card) else Panel(content = card)
+}
+
+/** One search on the status screen, as in `Status.tsx`. */
+@Composable
+private fun ScreeningRow(item: ScreeningItem) {
+    val c = LocalCopy.current
+    val name = when (item.kind) {
+        "global_watchlist" -> c.text("status.screening.global_watchlist")
+        "criminal_record" -> c.text("status.screening.criminal_record")
+        "driving_licence" -> c.text("status.screening.driving_licence")
+        "proof_of_address" -> c.text("status.screening.proof_of_address")
+        else -> c.text("status.screening.other")
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    val warning = Color(LocalPalette.current.warning)
+    val page = MaterialTheme.colorScheme.background
+    val (label, foreground, background) = when (item.state) {
+        ScreeningState.CLEAR -> Triple(c.text("status.screening.state.clear"), accent, accentSoft())
+        ScreeningState.NEEDS_YOU -> Triple(c.text("status.screening.state.needs_you"), warning, warning.copy(alpha = .12f))
+        ScreeningState.IN_REVIEW -> Triple(c.text("status.screening.state.in_review"), MaterialTheme.colorScheme.onSurface, page)
+        ScreeningState.RUNNING -> Triple(c.text("status.screening.state.running"), accent, page)
+    }
+    Row(
+        Modifier.fillMaxWidth().testTag("identified-screening-${item.kind}").semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(24.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            if (item.state == ScreeningState.CLEAR) {
+                Box(Modifier.size(20.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
+                    Text("✓", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall)
+                }
+            } else MorphingShape(Modifier.size(12.dp))
+        }
+        Text(
+            name,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+            color = foreground,
+            modifier = Modifier.background(background, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
 }
 
 @Composable
@@ -733,6 +763,40 @@ internal fun StatusGlyph(tone: StatusTone, color: Color) {
                     cap = androidx.compose.ui.graphics.StrokeCap.Round,
                     join = androidx.compose.ui.graphics.StrokeJoin.Round,
                 ),
+        )
+    }
+}
+
+/**
+ * The hosted flow's disclosure chevron, "M6 9l6 6 6-6" in a 24 box with a 2 stroke,
+ * turned over when open. Drawn rather than typed: the "⌄" glyph sat in a tall,
+ * narrow text box and read as a stray mark.
+ */
+@Composable
+internal fun DisclosureChevron(
+    open: Boolean,
+    size: androidx.compose.ui.unit.Dp,
+    color: androidx.compose.ui.graphics.Color = androidx.compose.material3.LocalContentColor.current,
+) {
+    Canvas(
+        Modifier.size(size)
+            .graphicsLayer { rotationZ = if (open) 180f else 0f }
+            .clearAndSetSemantics {}
+    ) {
+        val u = this.size.width / 24f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(6 * u, 9 * u)
+            lineTo(12 * u, 15 * u)
+            lineTo(18 * u, 9 * u)
+        }
+        drawPath(
+            path,
+            color,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                2 * u,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            ),
         )
     }
 }

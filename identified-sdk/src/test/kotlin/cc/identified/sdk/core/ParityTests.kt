@@ -17,7 +17,7 @@ class ParityTests {
             IDDetailsInput.options(listOf("work_permit", "state_id"), listOf("biometric_face_match")).map { it.key },
         )
         assertEquals(
-            listOf("national_id", "passport", "drivers_license", "state_id", "permanent_resident_card", "work_permit"),
+            listOf("national_id", "passport", "drivers_license", "work_permit"),
             IDDetailsInput.options(emptyList(), listOf("biometric_face_match")).map { it.key },
         )
     }
@@ -372,6 +372,23 @@ class ParityTests {
         assertTrue(case.requiredChecks.isEmpty())
         assertTrue(case.checks.isEmpty())
         assertTrue(case.documents.isEmpty())
+    }
+
+    @Test
+    fun screeningsFoldIntoOneRowPerKindInWebOrder() {
+        val screenings = CoreJson.parseToJsonElement(
+            """[{"kind":"criminal_record","status":"clear"},{"kind":"driving_licence_authority","status":"pending"},
+               {"kind":"driving_licence","status":"clear"},{"kind":"global_watchlist","status":"consider"},
+               {"kind":"proof_of_address","status":"cancelled"},{"status":"pending"}]"""
+        ) as kotlinx.serialization.json.JsonArray
+        assertEquals(
+            listOf(
+                ScreeningItem("global_watchlist", ScreeningState.IN_REVIEW),
+                ScreeningItem("driving_licence", ScreeningState.RUNNING),
+                ScreeningItem("criminal_record", ScreeningState.CLEAR),
+            ),
+            StatusRules.screeningItems(screenings),
+        )
     }
 
     @Test

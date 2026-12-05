@@ -1,8 +1,30 @@
 package cc.identified.sdk.ui
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import cc.identified.sdk.core.ContactChannel
@@ -43,16 +65,36 @@ internal fun ContactScreen(model: FlowViewModel, state: FlowState, channel: Cont
     val canResend = now >= (contact.resendAtMillis ?: 0L)
     val canSend = !loading && canResend && channel.normalizedDestination(destination) != null
     val prefix = "contact.${channel.key}"
+    val verified = contact.verified == true
+    val codeStage = contact.challengeId != null && !verified
+    val brand = state.session?.branding?.displayName?.takeIf { it.isNotBlank() } ?: copy.text("contact.brand_fallback")
+    val shown = channel.normalizedDestination(destination) ?: destination
+    val changeDestination = {
+        code = ""
+        model.changeContactDestination(channel)
+    }
     Shell(
         model, state, step = channel.screen,
-        title = "$prefix.title",
-        subtitle = "$prefix.subtitle",
+        titleCopy = copy.text(
+            when {
+                verified -> "$prefix.confirmed"
+                codeStage -> "contact.code_title"
+                else -> "$prefix.title"
+            }
+        ),
+        subtitleCopy = when {
+            verified -> null
+            codeStage -> copy.text("$prefix.sent", shown)
+            channel == ContactChannel.EMAIL -> copy.text("contact.email.subtitle", brand)
+            else -> copy.text("contact.phone.subtitle")
+        },
+        onBack = if (codeStage) ({ if (!loading) changeDestination() }) else null,
         footer = {
             when {
-                contact.verified == true -> Primary(copy.text("flow.continue"), !loading, "identified-contact-continue") {
+                verified -> Primary(copy.text("flow.continue"), !loading, "identified-contact-continue") {
                     model.continueAfterContact(channel)
                 }
-                contact.challengeId == null -> Primary(copy.text("contact.send"), canSend, "identified-contact-send") {
+                !codeStage -> Primary(copy.text("contact.send"), canSend, "identified-contact-send") {
                     model.requestContactCode(channel, destination)
                 }
                 else -> Primary(copy.text("$prefix.verify"), !loading && !expired && ContactRules.validCode(code), "identified-contact-verify") {
@@ -61,10 +103,26 @@ internal fun ContactScreen(model: FlowViewModel, state: FlowState, channel: Cont
             }
         },
     ) {
-        if (contact.verified == true) {
+        if (verified) {
             Support(copy.text("$prefix.verified", contact.destination))
+        } else if (codeStage) {
+            CodeBoxes(code, copy.text("contact.code"), !loading) { code = ContactRules.normalizedCode(it) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { model.requestContactCode(channel, destination) }, enabled = canSend) {
+                    Text(copy.text("contact.resend"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = changeDestination, enabled = !loading) {
+                    Text(
+                        copy.text("$prefix.change"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textDecoration = TextDecoration.Underline,
+                    )
+                }
+            }
+            if (expired) Support(copy.text("contact.expired"))
+            if (!canResend) contact.resendAtMillis?.let { Support(copy.text("contact.resend_at", timeFormat.format(Date(it)))) }
         } else {
-            Support(copy.text("$prefix.instructions"))
             Field(
                 copy.text("$prefix.field"), destination, "identified-contact-${channel.key}",
                 {
@@ -75,22 +133,54 @@ internal fun ContactScreen(model: FlowViewModel, state: FlowState, channel: Cont
                 if (channel == ContactChannel.PHONE) KeyboardType.Phone else KeyboardType.Email,
                 enabled = !loading,
             )
-            if (contact.challengeId != null) {
-                Field(
-                    copy.text("contact.code"), code, "identified-contact-code",
-                    { code = ContactRules.normalizedCode(it) }, KeyboardType.Number, enabled = !loading,
-                )
-                if (expired) {
-                    Support(copy.text("contact.expired"))
-                } else {
-                    contact.expiresAtMillis?.let { Support(copy.text("contact.expiry", timeFormat.format(Date(it)))) }
-                }
-                Secondary(copy.text("contact.resend"), canSend) { model.requestContactCode(channel, destination) }
-            }
-            if (!canResend) {
-                contact.resendAtMillis?.let { Support(copy.text("contact.resend_at", timeFormat.format(Date(it)))) }
-            }
+            Text(
+                copy.text("contact.expires_note"),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                color = faintTone(),
+            )
+            if (!canResend) contact.resendAtMillis?.let { Support(copy.text("contact.resend_at", timeFormat.format(Date(it)))) }
             if (loading && contact.verified == null) CircularProgressIndicator()
         }
     }
+}
+
+/** Six boxes over one real field, so paste and one-time-code autofill still work. */
+@Composable
+private fun CodeBoxes(value: String, label: String, enabled: Boolean, onChange: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            .testTag("identified-contact-code")
+            .semantics { contentDescription = label },
+        decorationBox = { _ ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(6) { index ->
+                    val active = focused && (index == value.length || (index == 5 && value.length == 6))
+                    Box(
+                        Modifier.weight(1f).height(54.dp)
+                            .background(MaterialTheme.colorScheme.background, RoundedCornerShape(8.dp))
+                            .border(
+                                if (active) 2.dp else 1.dp,
+                                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                RoundedCornerShape(8.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            value.getOrNull(index)?.toString().orEmpty(),
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontFamily = FontFamily.Monospace),
+                        )
+                    }
+                }
+            }
+        },
+    )
 }

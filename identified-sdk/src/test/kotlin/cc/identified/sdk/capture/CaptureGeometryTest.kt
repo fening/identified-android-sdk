@@ -220,4 +220,23 @@ class CaptureGeometryTest {
         assertEquals(540.0, CaptureGeometry.selfieCenterY(PixelSize(2209.0, 1080.0), 4.0 / 3), 0.0)
     }
 
+
+    @Test fun inlineSelfieFrameIsNeverTallerThanSquareAndFillsIt() {
+        assertEquals(1.0, CaptureGeometry.selfieFrameAspect(9.0 / 16), 1e-12)
+        assertEquals(1.0, CaptureGeometry.selfieFrameAspect(0.75), 1e-12)
+        assertEquals(4.0 / 3, CaptureGeometry.selfieFrameAspect(4.0 / 3), 1e-12)
+        assertEquals(1.0, CaptureGeometry.selfieFrameAspect(Double.NaN), 1e-12)
+        // A 9:16 camera in a 390x390 frame: the frame shows a centred square band, full width.
+        val source = PixelSize(1080.0, 1920.0)
+        val stage = PixelSize(390.0, 390.0)
+        val framing = requireNotNull(CaptureGeometry.selfieFramingRect(source, stage, fill = true))
+        assertEquals(PixelRect(0.0, 420.0, 1080.0, 1080.0), framing)
+        val crop = requireNotNull(CaptureGeometry.selfieCaptureRect(source, stage, fill = true))
+        assertEquals(source.height / 2, crop.midY, 1e-9)
+        assertEquals(2 * CaptureGeometry.ringFraction * 1080 * 1.2, crop.width, 1e-9)
+        // A 3:4 camera fills a 3:4 frame exactly, as fitting did.
+        val even = PixelSize(960.0, 1280.0)
+        val evenStage = PixelSize(390.0, 520.0)
+        assertEquals(CaptureGeometry.selfieFramingRect(even, evenStage), CaptureGeometry.selfieFramingRect(even, evenStage, fill = true))
+    }
 }

@@ -61,7 +61,6 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "doc.license_back" -> R.string.identified_doc_license_back
                 "doc.selfie" -> R.string.identified_doc_selfie
                 "doc.proof_of_address" -> R.string.identified_doc_proof_of_address
-                "flow.close" -> R.string.identified_flow_close
                 "entry.checking" -> R.string.identified_entry_checking
                 "entry.unavailable.title" -> R.string.identified_entry_unavailable_title
                 "entry.unavailable.body" -> R.string.identified_entry_unavailable_body
@@ -70,11 +69,27 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "entry.language" -> R.string.identified_entry_language
                 "entry.body" -> R.string.identified_entry_body
                 "entry.brand_fallback" -> R.string.identified_entry_brand_fallback
-                "entry.small_print" -> R.string.identified_entry_small_print
-                "entry.duration_long" -> R.string.identified_entry_duration_long
-                "entry.duration_short" -> R.string.identified_entry_duration_short
                 "entry.begin" -> R.string.identified_entry_begin
                 "entry.continue" -> R.string.identified_entry_continue
+                "consent.cancel" -> R.string.identified_consent_cancel
+                "consent.summary.details" -> R.string.identified_consent_summary_details
+                "consent.summary.collect" -> R.string.identified_consent_summary_collect
+                "consent.summary.photos" -> R.string.identified_consent_summary_photos
+                "consent.summary.selfie" -> R.string.identified_consent_summary_selfie
+                "consent.summary.address" -> R.string.identified_consent_summary_address
+                "consent.summary.email" -> R.string.identified_consent_summary_email
+                "consent.summary.phone" -> R.string.identified_consent_summary_phone
+                "consent.summary.and" -> R.string.identified_consent_summary_and
+                "consent.summary.checked" -> R.string.identified_consent_summary_checked
+                "consent.summary.registry" -> R.string.identified_consent_summary_registry
+                "consent.summary.official" -> R.string.identified_consent_summary_official
+                "consent.summary.searched" -> R.string.identified_consent_summary_searched
+                "consent.summary.sources" -> R.string.identified_consent_summary_sources
+                "consent.summary.shared" -> R.string.identified_consent_summary_shared
+                "consent.summary.only" -> R.string.identified_consent_summary_only
+                "consent.summary.kept" -> R.string.identified_consent_summary_kept
+                "consent.summary.years" -> R.string.identified_consent_summary_years
+                "status.timeline.received" -> R.string.identified_status_timeline_received
                 "consent.title" -> R.string.identified_consent_title
                 "consent.subtitle" -> R.string.identified_consent_subtitle
                 "consent.brand_fallback" -> R.string.identified_consent_brand_fallback
@@ -220,6 +235,21 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "camera.failed.title" -> R.string.identified_camera_failed_title
                 "camera.failed.body" -> R.string.identified_camera_failed_body
                 "camera.retry" -> R.string.identified_camera_retry
+                "capture.retry_upload" -> R.string.identified_capture_retry_upload
+                "capture.open" -> R.string.identified_capture_open
+                "capture.clarity" -> R.string.identified_capture_clarity
+                "capture.tips" -> R.string.identified_capture_tips
+                "capture.tips.expanded" -> R.string.identified_capture_tips_expanded
+                "capture.tips.collapsed" -> R.string.identified_capture_tips_collapsed
+                "capture.tips.barcode" -> R.string.identified_capture_tips_barcode
+                "selfie.guide.center" -> R.string.identified_selfie_guide_center
+                "selfie.guide.left" -> R.string.identified_selfie_guide_left
+                "selfie.guide.right" -> R.string.identified_selfie_guide_right
+                "selfie.guide.replay" -> R.string.identified_selfie_guide_replay
+                "selfie.guide.a11y" -> R.string.identified_selfie_guide_a11y
+                "review.name" -> R.string.identified_review_name
+                "review.edit_name" -> R.string.identified_review_edit_name
+                "review.edit_id" -> R.string.identified_review_edit_id
                 "brief.card.point1" -> R.string.identified_brief_card_point1
                 "brief.card.point2" -> R.string.identified_brief_card_point2
                 "brief.card.point3" -> R.string.identified_brief_card_point3
@@ -329,6 +359,19 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "poa.hint.blurry" -> R.string.identified_poa_hint_blurry
                 "poa.hint.sharp" -> R.string.identified_poa_hint_sharp
                 "poa.subtitle" -> R.string.identified_poa_subtitle
+                "review.processing.submitting" -> R.string.identified_review_processing_submitting
+                "review.id_number" -> R.string.identified_review_id_number
+                "review.documents" -> R.string.identified_review_documents
+                "review.documents.front" -> R.string.identified_review_documents_front
+                "review.documents.back" -> R.string.identified_review_documents_back
+                "review.documents.selfie" -> R.string.identified_review_documents_selfie
+                "review.documents.address" -> R.string.identified_review_documents_address
+                "status.manual.completed" -> R.string.identified_status_manual_completed
+                "status.manual.workspace" -> R.string.identified_status_manual_workspace
+                "status.workspace_fallback" -> R.string.identified_status_workspace_fallback
+                "status.timeline.today" -> R.string.identified_status_timeline_today
+                "status.timeline.date_time" -> R.string.identified_status_timeline_date_time
+                "status.timeline.registry" -> R.string.identified_status_timeline_registry
                 "review.title" -> R.string.identified_review_title
                 "review.subtitle" -> R.string.identified_review_subtitle
                 "review.loading" -> R.string.identified_review_loading
@@ -390,8 +433,9 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "status.screening.many" -> R.string.identified_status_screening_many
                 "status.screening.none" -> R.string.identified_status_screening_none
                 "status.screening.note" -> R.string.identified_status_screening_note
-                "status.note" -> R.string.identified_status_note
-                "status.reason.eyebrow" -> R.string.identified_status_reason_eyebrow
+                "status.timeline.review_by" -> R.string.identified_status_timeline_review_by
+                "status.timeline.review" -> R.string.identified_status_timeline_review
+                "status.timeline.submitted" -> R.string.identified_status_timeline_submitted
                 "status.reason.mismatch.title" -> R.string.identified_status_reason_mismatch_title
                 "status.reason.mismatch.message" ->
                     R.string.identified_status_reason_mismatch_message
@@ -411,25 +455,20 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "consent.phone.more" -> R.string.identified_consent_phone_more
                 "contact.email.title" -> R.string.identified_contact_email_title
                 "contact.email.subtitle" -> R.string.identified_contact_email_subtitle
-                "contact.email.instructions" -> R.string.identified_contact_email_instructions
                 "contact.email.field" -> R.string.identified_contact_email_field
                 "contact.email.verify" -> R.string.identified_contact_email_verify
                 "contact.email.verified" -> R.string.identified_contact_email_verified
-                "contact.email.required" -> R.string.identified_contact_email_required
                 "contact.email.invalid" -> R.string.identified_contact_email_invalid
                 "contact.phone.title" -> R.string.identified_contact_phone_title
                 "contact.phone.subtitle" -> R.string.identified_contact_phone_subtitle
-                "contact.phone.instructions" -> R.string.identified_contact_phone_instructions
                 "contact.phone.field" -> R.string.identified_contact_phone_field
                 "contact.phone.verify" -> R.string.identified_contact_phone_verify
                 "contact.phone.verified" -> R.string.identified_contact_phone_verified
-                "contact.phone.required" -> R.string.identified_contact_phone_required
                 "contact.phone.invalid" -> R.string.identified_contact_phone_invalid
                 "contact.code" -> R.string.identified_contact_code
                 "contact.send" -> R.string.identified_contact_send
                 "contact.resend" -> R.string.identified_contact_resend
                 "contact.expired" -> R.string.identified_contact_expired
-                "contact.expiry" -> R.string.identified_contact_expiry
                 "contact.resend_at" -> R.string.identified_contact_resend_at
                 "contact.load_failed" -> R.string.identified_contact_load_failed
                 "contact.send_failed" -> R.string.identified_contact_send_failed
@@ -495,12 +534,67 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "capture.upload_instead" -> R.string.identified_capture_upload_instead
                 "confirm.title" -> R.string.identified_confirm_title
                 "confirm.body" -> R.string.identified_confirm_body
-                "confirm.body_back" -> R.string.identified_confirm_body_back
                 "camera.retake_photo" -> R.string.identified_camera_retake_photo
                 "documents.uploading_detail" -> R.string.identified_documents_uploading_detail
                 "selfie.lede" -> R.string.identified_selfie_lede
                 "selfie.tip.light" -> R.string.identified_selfie_tip_light
                 "selfie.tip.glasses" -> R.string.identified_selfie_tip_glasses
+                "selfie.review.title" -> R.string.identified_selfie_review_title
+                "status.background_pending.body_email" -> R.string.identified_status_background_pending_body_email
+                "status.verified.thanks" -> R.string.identified_status_verified_thanks
+                "status.verified.document" -> R.string.identified_status_verified_document
+                "status.verified.selfie" -> R.string.identified_status_verified_selfie
+                "status.chip.verified" -> R.string.identified_status_chip_verified
+                "status.fix.one" -> R.string.identified_status_fix_one
+                "status.fix.from" -> R.string.identified_status_fix_from
+                "status.fix.details" -> R.string.identified_status_fix_details
+                "status.fix.retake_needed" -> R.string.identified_status_fix_retake_needed
+                "status.retake" -> R.string.identified_status_retake
+                "status.support" -> R.string.identified_status_support
+                "status.return" -> R.string.identified_status_return
+                "status.screening.global_watchlist" -> R.string.identified_status_screening_global_watchlist
+                "status.screening.criminal_record" -> R.string.identified_status_screening_criminal_record
+                "status.screening.driving_licence" -> R.string.identified_status_screening_driving_licence
+                "status.screening.proof_of_address" -> R.string.identified_status_screening_proof_of_address
+                "status.screening.other" -> R.string.identified_status_screening_other
+                "status.screening.state.clear" -> R.string.identified_status_screening_state_clear
+                "status.screening.state.needs_you" -> R.string.identified_status_screening_state_needs_you
+                "status.screening.state.in_review" -> R.string.identified_status_screening_state_in_review
+                "status.screening.state.running" -> R.string.identified_status_screening_state_running
+                "entry.need.email" -> R.string.identified_entry_need_email
+                "entry.need.email_detail" -> R.string.identified_entry_need_email_detail
+                "entry.need.phone" -> R.string.identified_entry_need_phone
+                "entry.need.phone_detail" -> R.string.identified_entry_need_phone_detail
+                "consent.sources.intro" -> R.string.identified_consent_sources_intro
+                "consent.sources.criminal" -> R.string.identified_consent_sources_criminal
+                "consent.sources.criminal_detail" -> R.string.identified_consent_sources_criminal_detail
+                "consent.sources.watchlist" -> R.string.identified_consent_sources_watchlist
+                "consent.sources.watchlist_detail" -> R.string.identified_consent_sources_watchlist_detail
+                "consent.sources.licence" -> R.string.identified_consent_sources_licence
+                "consent.sources.licence_detail" -> R.string.identified_consent_sources_licence_detail
+                "consent.sources.address" -> R.string.identified_consent_sources_address
+                "consent.sources.address_detail" -> R.string.identified_consent_sources_address_detail
+                "id.details.title" -> R.string.identified_id_details_title
+                "id.details.registry" -> R.string.identified_id_details_registry
+                "id.choose.hint" -> R.string.identified_id_choose_hint
+                "id.hint.ghana" -> R.string.identified_id_hint_ghana
+                "id.next" -> R.string.identified_id_next
+                "review.email" -> R.string.identified_review_email
+                "review.phone" -> R.string.identified_review_phone
+                "review.contact.confirmed" -> R.string.identified_review_contact_confirmed
+                "review.contact.checking" -> R.string.identified_review_contact_checking
+                "review.contact.confirm" -> R.string.identified_review_contact_confirm
+                "contact.code_title" -> R.string.identified_contact_code_title
+                "contact.email.sent" -> R.string.identified_contact_email_sent
+                "contact.phone.sent" -> R.string.identified_contact_phone_sent
+                "contact.email.confirmed" -> R.string.identified_contact_email_confirmed
+                "contact.phone.confirmed" -> R.string.identified_contact_phone_confirmed
+                "contact.expires_note" -> R.string.identified_contact_expires_note
+                "contact.email.change" -> R.string.identified_contact_email_change
+                "contact.phone.change" -> R.string.identified_contact_phone_change
+                "contact.brand_fallback" -> R.string.identified_contact_brand_fallback
+                "contact.email.required" -> R.string.identified_contact_email_required
+                "contact.phone.required" -> R.string.identified_contact_phone_required
                 else -> error("Unknown copy key: $key")
             }
         return if (args.isEmpty()) context.getString(id) else context.getString(id, *args)

@@ -67,6 +67,7 @@ internal fun IdentifiedContent(
             LocalConfiguration provides if (preferredLocale == null) appConfiguration else copyContext.resources.configuration,
             LocalLayoutDirection provides if (preferredLocale == null) appDirection else LayoutDirection.Ltr,
             LocalCopy provides copy,
+            LocalReturnButtonTitle provides configuration.returnButtonTitle?.trim()?.takeIf { it.isNotEmpty() },
         ) {
             BackHandler { model.back() }
             Surface(
@@ -86,7 +87,7 @@ internal fun IdentifiedContent(
                                     copy.text("entry.unavailable.retry"),
                                     !state.busy,
                                     "identified-continue",
-                                    model::load,
+                                    action = model::load,
                                 )
                             },
                         ) {}

@@ -8,6 +8,31 @@ internal object ConsentContent {
     fun brand(s: HostedSession, c: Copy) =
         s.branding?.displayName?.takeIf { it.isNotEmpty() } ?: c.text("consent.brand_fallback")
 
+    fun summary(s: HostedSession, c: Copy): List<Pair<String, String>> {
+        val scopes = FlowRouting.consentScopes(s)
+        val collected = buildList {
+            add(c.text("consent.summary.photos"))
+            if ("biometric" in scopes) add(c.text("consent.summary.selfie"))
+            if (DocType.proofOfAddress in s.requiredDocuments) add(c.text("consent.summary.address"))
+            if (CheckType.contactEmail in s.requiredChecks) add(c.text("consent.summary.email"))
+            if (CheckType.contactPhone in s.requiredChecks) add(c.text("consent.summary.phone"))
+        }
+        val description = if (collected.size > 1)
+            c.text("consent.summary.and", collected.dropLast(1).joinToString(", "), collected.last())
+        else collected.first()
+        val country = IdCountries.country(s.idDetails?.idCountry)
+        val checked = country.nationalId.registry?.let {
+            c.text("consent.summary.registry", country.name(c.language), it)
+        } ?: c.text("consent.summary.official")
+        return buildList {
+            add(c.text("consent.summary.collect") to description)
+            add(c.text("consent.summary.checked") to checked)
+            if ("background" in scopes) add(c.text("consent.summary.searched") to c.text("consent.summary.sources"))
+            add(c.text("consent.summary.shared") to c.text("consent.summary.only", brand(s, c)))
+            add(c.text("consent.summary.kept") to c.text("consent.summary.years"))
+        }
+    }
+
     fun sections(s: HostedSession, c: Copy): List<ConsentSection> {
         val scopes = FlowRouting.consentScopes(s)
         val biometric = "biometric" in scopes

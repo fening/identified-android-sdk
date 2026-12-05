@@ -28,6 +28,7 @@ internal class FlowDrafts {
     var allowMonitoring by mutableStateOf(false)
     var captureIndex by mutableIntStateOf(0)
     var captureRoute: Any? = null
+    var cardCameraAspect by mutableStateOf<Float?>(null)
     var frames by mutableStateOf<Map<String, CapturedPhoto>?>(null)
     var pendingIdPhotoType: String? = null
     var selfieUploadProgress: SelfieUploadProgress? = null
@@ -52,5 +53,6 @@ internal class FlowDrafts {
         addressPhoto = null
         captureIndex = 0
         captureRoute = null
+        cardCameraAspect = null
     }
 }

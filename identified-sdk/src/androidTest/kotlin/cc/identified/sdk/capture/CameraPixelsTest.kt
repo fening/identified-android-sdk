@@ -72,7 +72,7 @@ class CameraPixelsTest {
     }
 
     @Test
-    fun postCaptureCardGuideAndFullSelfieEncodeInMemory() {
+    fun fullCardAndSelfieEncodeInMemory() {
         val bitmap = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.WHITE)
         // Horizontal asymmetry catches accidental front-camera mirroring.
@@ -80,8 +80,11 @@ class CameraPixelsTest {
         val view = PixelSize(300.0, 500.0)
         val card = CameraPixels.still(bitmap, view, CaptureKind.CARD)
         val cardImage = BitmapFactory.decodeByteArray(card, 0, card.size)
-        assertEquals(492, cardImage.width)
-        assertEquals(1.586, cardImage.width.toDouble()/cardImage.height,.015)
+        // The landscape ID frame's band: full width, 4:3.
+        assertEquals(600, cardImage.width)
+        assertEquals(450, cardImage.height)
+        assertTrue(Color.green(cardImage.getPixel(10, cardImage.height / 2)) < 30)
+        assertTrue(Color.green(cardImage.getPixel(cardImage.width - 10, cardImage.height / 2)) > 220)
         val selfie = CameraPixels.still(bitmap, view, CaptureKind.SELFIE)
         val face = BitmapFactory.decodeByteArray(selfie, 0, selfie.size)
         assertEquals(600, face.width)
@@ -97,15 +100,25 @@ class CameraPixelsTest {
     }
 
     @Test
-    fun noFaceFallbackRequiresExplicitStartAndProducesThreeRealCrops() {
+    fun noFaceKeepsTheChallengeInsteadOfOfferingTheTimedSequence() {
         val bitmap = Bitmap.createBitmap(300, 500, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.GRAY)
         val processor = CaptureProcessor(CaptureKind.SELFIE)
         val view = PixelSize(300.0, 500.0)
-        assertFalse(processor.process(bitmap, view, 0.0).timedWaiting)
-        assertFalse(processor.process(bitmap, view, 4.9).timedWaiting)
-        assertTrue(processor.process(bitmap, view, 5.0).timedWaiting)
-        assertNull(processor.process(bitmap, view, 20.0).completed)
+        for (t in 0..30) assertFalse(processor.process(bitmap, view, t.toDouble()).timedWaiting)
+        bitmap.recycle()
+    }
+
+    @Test
+    fun failingDetectorFallbackRequiresExplicitStartAndProducesThreeRealCrops() {
+        val bitmap = Bitmap.createBitmap(300, 500, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.GRAY)
+        val processor = CaptureProcessor(CaptureKind.SELFIE)
+        val view = PixelSize(300.0, 500.0)
+        assertFalse(processor.process(bitmap, view, 0.0, detectorFailed = true).timedWaiting)
+        assertFalse(processor.process(bitmap, view, 4.9, detectorFailed = true).timedWaiting)
+        assertTrue(processor.process(bitmap, view, 5.0, detectorFailed = true).timedWaiting)
+        assertNull(processor.process(bitmap, view, 20.0, detectorFailed = true).completed)
         processor.startTimed(20.0)
         assertNull(processor.process(bitmap, view, 22.4).completed)
         assertNull(processor.process(bitmap, view, 23.3).completed)
@@ -244,8 +257,8 @@ class CameraPixelsTest {
                 assertTrue(Color.blue(decoded.getPixel(290, 150)) > 220)
             } finally { decoded.recycle() }
             val processor = CaptureProcessor(CaptureKind.SELFIE)
-            processor.process(bitmap, view, 0.0)
-            processor.process(bitmap, view, 5.0)
+            processor.process(bitmap, view, 0.0, detectorFailed = true)
+            processor.process(bitmap, view, 5.0, detectorFailed = true)
             processor.startTimed(6.0)
             val captures = requireNotNull(processor.process(bitmap, view, 12.0).completed)
             assertEquals(setOf("left", "center", "right"), captures.keys)
@@ -260,15 +273,32 @@ class CameraPixelsTest {
         } finally { bitmap.recycle() }
     }
 
-    @Test fun cardOutputDoesNotInheritTheTallScreenCrop() {
+    @Test fun cardOutputIsTheLandscapeFrameBandNotTheTallScreenCrop() {
         val bitmap = Bitmap.createBitmap(600,800,Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.GRAY)
+        // Rows outside the centred 4:3 band are red; none may survive.
+        for (y in 0 until 175) for (x in 0 until 600) { bitmap.setPixel(x, y, Color.RED); bitmap.setPixel(x, 799 - y, Color.RED) }
         try {
             val bytes = CameraPixels.still(bitmap,PixelSize(300.0,650.0),CaptureKind.CARD)
             val image = requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
             try {
-                assertEquals(492,image.width)
-                assertEquals(1.586,image.width.toDouble()/image.height,.015)
+                assertEquals(600,image.width)
+                assertEquals(450,image.height)
+                assertTrue(Color.red(image.getPixel(300, 2)) < 200)
+                assertTrue(Color.red(image.getPixel(300, 447)) < 200)
+            } finally { image.recycle() }
+        } finally { bitmap.recycle() }
+    }
+
+    @Test fun landscapeCardSourceKeepsTheWholePicture() {
+        val bitmap = Bitmap.createBitmap(800,600,Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.GRAY)
+        try {
+            val bytes = CameraPixels.still(bitmap,PixelSize(300.0,225.0),CaptureKind.CARD)
+            val image = requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            try {
+                assertEquals(800,image.width)
+                assertEquals(600,image.height)
             } finally { image.recycle() }
         } finally { bitmap.recycle() }
     }

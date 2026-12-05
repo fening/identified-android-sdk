@@ -39,10 +39,12 @@ internal class CaptureProcessor(
     private val frames = linkedMapOf<String, CapturedPhoto>()
     private var first: Double? = null
     private var lastLight = Double.NEGATIVE_INFINITY
-    private var sawFace = false
+    private var detectorWorked = false
     private var waiting = false
     private var timedAt: Double? = null
     private var manualRequested = false
+    /** The inline selfie preview fills its frame, trimming the picture, rather than fitting it. */
+    @Volatile var fillsView = false
 
     fun manual() {
         manualRequested = true
@@ -65,12 +67,14 @@ internal class CaptureProcessor(
         view: PixelSize,
         now: Double,
         faces: List<Face> = emptyList(),
+        detectorFailed: Boolean = false,
     ): CaptureFeedback =
         processObserved(
             bitmap,
             view,
             now,
             faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }?.observation(),
+            detectorFailed,
         )
 
     /**
@@ -82,10 +86,12 @@ internal class CaptureProcessor(
         view: PixelSize,
         now: Double,
         face: FaceObservation?,
+        detectorFailed: Boolean = false,
     ): CaptureFeedback {
         if (kind == CaptureKind.DOCUMENT) return processDocument(bitmap, view, now)
         if (kind == CaptureKind.CARD) {
-            val visible = PixelRect(0.0, 0.0, bitmap.width.toDouble(), bitmap.height.toDouble())
+            // Exactly what the landscape ID frame shows, as on the web.
+            val visible = requireNotNull(CaptureGeometry.cardSourceRect(PixelSize(bitmap.width.toDouble(), bitmap.height.toDouble())))
             val size = CaptureGeometry.analysisSize(visible.width / visible.height)
             val frame = CameraPixels.frame(bitmap, visible, size.width, size.height)
             val assessment = CardDetector.assess(frame)
@@ -100,20 +106,22 @@ internal class CaptureProcessor(
                     },
                 ready = assessment.ready,
                 autoCapture = gate.observe(assessment, frame.width, frame.height, now),
-                sourceAspect = bitmap.width.toFloat() / bitmap.height,
+                sourceAspect = CaptureGeometry.cardFrameAspect(bitmap.width.toDouble() / bitmap.height).toFloat(),
             )
         }
         val source = PixelSize(bitmap.width.toDouble(), bitmap.height.toDouble())
-        val framing = CaptureGeometry.selfieFramingRect(source, view) ?: return CaptureFeedback()
-        val captureRect = CaptureGeometry.selfieCaptureRect(source, view) ?: return CaptureFeedback()
+        val framing = CaptureGeometry.selfieFramingRect(source, view, fillsView) ?: return CaptureFeedback()
+        val captureRect = CaptureGeometry.selfieCaptureRect(source, view, fillsView) ?: return CaptureFeedback()
         val fullSource = PixelRect(0.0, 0.0, source.width, source.height)
         if (first == null) first = now
         if (now - lastLight >= SceneLight.sampleInterval) {
             light.observe(SceneLight.meanLuminance(CameraPixels.frame(bitmap, fullSource, 48, 64)))
             lastLight = now
         }
-        if (face != null) sawFace = true
-        if (!sawFace && timedAt == null && now - first!! >= 5) waiting = true
+        // Only a detector that keeps failing, like the web's face model failing to load, falls
+        // back to the timed sequence. No face in view keeps asking for one.
+        if (!detectorFailed) detectorWorked = true
+        if (!detectorWorked && timedAt == null && now - first!! >= 5) waiting = true
         if (waiting)
             return CaptureFeedback(
                 hint = R.string.identified_selfie_timed_ready,

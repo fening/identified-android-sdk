@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 
 /** Memory-only rendering seam, also callable by instrumentation with synthetic bitmaps. */
 internal object CameraPixels {
-    private const val maxDocumentDecodeSide = 4096L
+    private const val maxStillDecodeSide = 4096L
 
     // CameraX RGBA output is R,G,B,A, independent of the native Bitmap byte order.
     fun rgba(
@@ -71,7 +71,7 @@ internal object CameraPixels {
             inSampleSize = 1
             // Keep the ordinary high-resolution still. Subsample very large sensor outputs
             // before allocating pixels or rotating/cropping the viewport.
-            while (maxOf(outWidth, outHeight).toLong() > maxDocumentDecodeSide * inSampleSize) inSampleSize *= 2
+            while (maxOf(outWidth, outHeight).toLong() > maxStillDecodeSide * inSampleSize) inSampleSize *= 2
         } else null
         val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
         // BitmapFactory does not apply JPEG EXIF. CameraX supplies the equivalent rotation.
@@ -164,10 +164,9 @@ internal object CameraPixels {
     fun still(bitmap: Bitmap, view: PixelSize, kind: CaptureKind): ByteArray {
         val rect =
             when (kind) {
-                // The live preview stays full-frame. Crop only after ImageCapture returns.
-                CaptureKind.CARD -> CaptureGeometry.guideCrop(
-                    PixelRect(0.0, 0.0, bitmap.width.toDouble(), bitmap.height.toDouble()), margin = 1.0)
                 CaptureKind.DOCUMENT -> visible(bitmap, view)
+                // The ID guide is for placement only: keep everything the landscape frame shows.
+                CaptureKind.CARD -> requireNotNull(CaptureGeometry.cardSourceRect(PixelSize(bitmap.width.toDouble(), bitmap.height.toDouble())))
                 CaptureKind.SELFIE -> PixelRect(0.0, 0.0, bitmap.width.toDouble(), bitmap.height.toDouble())
             }
         return jpeg(bitmap, rect, if (kind == CaptureKind.SELFIE) 85 else 95)

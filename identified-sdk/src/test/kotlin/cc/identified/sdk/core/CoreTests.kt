@@ -120,6 +120,16 @@ class CoreTests {
     }
 
     @Test
+    fun manualRegistryTimelineRequiresAnAffirmativeNiaFaceCheck() {
+        val ghanaCard = HostedSession.IDDetails(idType = IDDetailsInput.nationalID, idCountry = "GH")
+        val passed = VerificationCheck(CheckType.biometricFaceMatch, "passed", provider = "nia")
+        assertEquals("NIA", StatusRules.verifiedRegistry(ghanaCard, listOf(passed)))
+        assertNull(StatusRules.verifiedRegistry(ghanaCard, listOf(passed.copy(status = "failed"))))
+        assertNull(StatusRules.verifiedRegistry(ghanaCard, listOf(passed.copy(provider = "local"))))
+        assertNull(StatusRules.verifiedRegistry(ghanaCard.copy(idCountry = "NG"), listOf(passed)))
+    }
+
+    @Test
     fun applicantReasonsNeverExposeIdNumbers() {
         val c =
             VerificationCase(

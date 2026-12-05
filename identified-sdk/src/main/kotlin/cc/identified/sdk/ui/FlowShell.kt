@@ -3,7 +3,6 @@ package cc.identified.sdk.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,6 +37,13 @@ internal fun Shell(
     val c = LocalCopy.current
     val headingCopy = titleCopy ?: title?.let { c.text(it) }
     val supportingCopy = subtitleCopy ?: subtitle?.let { c.text(it) }
+    val position = if (step != null && state.session != null) FlowRules.position(
+        step,
+        state.session.requiredDocuments,
+        FlowRules.collectsName(state.session),
+        state.session.requiredChecks,
+    ) else null
+    val stepDescription = position?.let { c.text("flow.step", it.step, it.total) }
     Column(
         Modifier.fillMaxSize()
             .imePadding()
@@ -45,62 +51,12 @@ internal fun Shell(
                 "identified-screen-${step?.name?.lowercase() ?: state.route.javaClass.simpleName.lowercase()}"
             )
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp)) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null) {
-                    NavigationIcon(c.text("camera.back"), false, !state.busy, action = onBack)
-                } else if (state.canGoBack) {
-                    NavigationIcon(c.text("camera.back"), false, !state.busy, action = model::back)
-                }
-                if (lockup && LocalAppearance.current.showsLockup) BrandLockup()
-                Spacer(Modifier.weight(1f))
-                NavigationIcon(c.text("flow.close"), true, true, "identified-close", model::close)
-            }
-            if (step != null && state.session != null) {
-                val position =
-                    FlowRules.position(
-                        step,
-                        state.session.requiredDocuments,
-                        FlowRules.collectsName(state.session),
-                        state.session.requiredChecks,
-                    )
-                val accent = MaterialTheme.colorScheme.primary
-                val track = sunkTone()
-                Column(
-                    Modifier.padding(top = 12.dp).semantics(mergeDescendants = true) {
-                        progressBarRangeInfo =
-                            ProgressBarRangeInfo(
-                                position.step.toFloat(),
-                                0f..position.total.toFloat(),
-                            )
-                    }
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        repeat(position.total) { i ->
-                            Box(
-                                Modifier.weight(1f)
-                                    .height(4.dp)
-                                    .background(if (i < position.step) accent else track, CircleShape)
-                            )
-                        }
-                    }
-                    Text(
-                        c.text("flow.step", position.step, position.total)
-                            .uppercase(c.locale),
-                        style =
-                            MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                letterSpacing = 1.32.sp,
-                            ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
-        }
+        FlowHeader(
+            onBack = onBack ?: if (state.canGoBack) model::back else null,
+            backEnabled = !state.busy,
+            branding = if (lockup) state.session?.branding else null,
+            showsBrand = lockup,
+        )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             Column(
                 Modifier.fillMaxWidth()
@@ -115,7 +71,10 @@ internal fun Shell(
                         style =
                             if (compactTitle) MaterialTheme.typography.titleMedium
                             else MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier.semantics {
+                            heading()
+                            if (stepDescription != null) stateDescription = stepDescription
+                        },
                     )
                 }
                 supportingCopy?.let {
@@ -175,6 +134,67 @@ internal fun Shell(
     }
 }
 
+/**
+ * The hosted header (`FlowShell` header): 16dp from the top, a 40dp row with 20dp sides, the
+ * back arrow on the left and the business name with its initial badge on the right. Like the
+ * web there is no close button: system Back on the first screen leaves the flow.
+ */
+@Composable
+internal fun FlowHeader(
+    onBack: (() -> Unit)?,
+    backEnabled: Boolean,
+    branding: HostedSession.Branding?,
+    showsBrand: Boolean,
+) {
+    val c = LocalCopy.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp).heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) NavigationIcon(c.text("camera.back"), false, backEnabled, action = onBack)
+        Spacer(Modifier.weight(1f))
+        if (showsBrand) {
+            val name = branding?.displayName?.trim().orEmpty()
+            if (name.isNotEmpty()) TenantBadge(name, branding?.primaryColor)
+            else if (LocalAppearance.current.showsLockup) BrandLockup()
+        }
+    }
+}
+
+/** The web `TenantBadge`: the name in 13sp, then a 24dp disc with its initial. */
+@Composable
+internal fun TenantBadge(name: String, primaryColor: String?) {
+    val tint = primaryColor?.trim()?.takeIf { Regex("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$").matches(it) }
+        ?.let { hex ->
+            val full = if (hex.length == 4) "#" + hex.drop(1).map { "$it$it" }.joinToString("") else hex
+            Color(android.graphics.Color.parseColor(full))
+        } ?: Color(0xffe8590c)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("identified-tenant-badge"),
+    ) {
+        Text(
+            name,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Box(
+            Modifier.size(24.dp).background(tint, androidx.compose.foundation.shape.CircleShape).clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name.take(1).uppercase(),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** A 22dp glyph in a 40dp target; the back arrow's ink starts at the header's 20dp edge. */
 @Composable
 internal fun NavigationIcon(
     label: String,
@@ -183,73 +203,32 @@ internal fun NavigationIcon(
     tag: String = "",
     action: () -> Unit,
 ) {
-    // Only 24dp participates in header layout. The real 44dp button extends downward
-    // into non-interactive header spacing, rather than above the OS-safe content edge.
-    // No clipping modifier is applied; the glyph stays centered in the 24dp visual row.
-    androidx.compose.ui.layout.Layout(
-        content = {
-            IconButton(
-                onClick = action,
-                enabled = enabled,
-                modifier =
-                    Modifier.size(44.dp).testTag(tag).semantics { contentDescription = label },
-            ) {
-                val ink = MaterialTheme.colorScheme.onSurfaceVariant
-                Canvas(Modifier.size(20.dp).offset(y = (-10).dp).clearAndSetSemantics {}) {
-                    val stroke = 1.8.dp.toPx()
-                    if (close) {
-                        drawLine(
-                            ink,
-                            androidx.compose.ui.geometry.Offset(
-                                size.width * .25f,
-                                size.height * .25f,
-                            ),
-                            androidx.compose.ui.geometry.Offset(
-                                size.width * .75f,
-                                size.height * .75f,
-                            ),
-                            stroke,
-                            androidx.compose.ui.graphics.StrokeCap.Round,
-                        )
-                        drawLine(
-                            ink,
-                            androidx.compose.ui.geometry.Offset(
-                                size.width * .75f,
-                                size.height * .25f,
-                            ),
-                            androidx.compose.ui.geometry.Offset(
-                                size.width * .25f,
-                                size.height * .75f,
-                            ),
-                            stroke,
-                            androidx.compose.ui.graphics.StrokeCap.Round,
-                        )
-                    } else {
-                        val path =
-                            androidx.compose.ui.graphics.Path().apply {
-                                moveTo(size.width * .625f, size.height * .25f)
-                                lineTo(size.width * .375f, size.height * .5f)
-                                lineTo(size.width * .625f, size.height * .75f)
-                            }
-                        drawPath(
-                            path,
-                            ink,
-                            style =
-                                androidx.compose.ui.graphics.drawscope.Stroke(
-                                    stroke,
-                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                                ),
-                        )
-                    }
+    IconButton(
+        onClick = action,
+        enabled = enabled,
+        modifier = Modifier.size(40.dp).offset(x = if (close) 9.dp else (-9).dp).testTag(tag)
+            .semantics { contentDescription = label },
+    ) {
+        val ink = if (close) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground
+        Canvas(Modifier.size(22.dp).clearAndSetSemantics {}) {
+            val u = size.width / 24f
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                2 * u,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            )
+            val path = androidx.compose.ui.graphics.Path().apply {
+                if (close) {
+                    moveTo(6 * u, 6 * u); lineTo(18 * u, 18 * u)
+                    moveTo(18 * u, 6 * u); lineTo(6 * u, 18 * u)
+                } else {
+                    // The web's "M20 12H4m6-6-6 6 6 6".
+                    moveTo(20 * u, 12 * u); lineTo(4 * u, 12 * u)
+                    moveTo(10 * u, 6 * u); lineTo(4 * u, 12 * u); lineTo(10 * u, 18 * u)
                 }
             }
+            drawPath(path, ink, style = stroke)
         }
-    ) { measurables, _ ->
-        val target = 44.dp.roundToPx()
-        val child =
-            measurables.single().measure(androidx.compose.ui.unit.Constraints.fixed(target, target))
-        layout(target, 24.dp.roundToPx()) { child.placeRelative(0, 0) }
     }
 }
 

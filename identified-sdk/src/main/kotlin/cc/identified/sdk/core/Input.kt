@@ -42,6 +42,8 @@ internal object IDDetailsInput {
             IDTypeOption("work_permit", "Work Permit"),
         )
     private val faceMatchOnly = setOf("state_id", "permanent_resident_card", "work_permit")
+    /** US documents. Every issuing country here is African, so they appear only when the profile names them. */
+    private val explicitOnly = setOf("state_id", "permanent_resident_card")
 
     fun passportIssuerOptions(session: HostedSession?, idType: String): List<String> {
         val config = session?.flowTemplate?.config
@@ -74,7 +76,7 @@ internal object IDDetailsInput {
 
     fun options(allowed: List<String>, requiredChecks: List<String> = emptyList()) =
         catalogue.filter {
-            (allowed.isEmpty() || it.key in allowed) &&
+            (if (allowed.isEmpty()) it.key !in explicitOnly else it.key in allowed) &&
                 (CheckType.biometricFaceMatch in requiredChecks || it.key !in faceMatchOnly)
         }
 

@@ -7,6 +7,7 @@ import android.app.Activity
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
@@ -41,20 +42,31 @@ class NativeCameraSmokeTest {
     @Test
     fun frontCameraFitsItsFullFrameInsideTheFullscreenMaskedPreview() = assertFullFrame(CaptureKind.SELFIE)
 
-    @Test fun idCameraFitsItsFullFrameInsideTheFullscreenMaskedPreview() = assertFullFrame(CaptureKind.CARD)
+    @Test fun idCameraFitsItsFullFrameInsideTheInlinePreview() = assertFullFrame(CaptureKind.CARD)
 
     private fun assertFullFrame(kind: CaptureKind) {
         CaptureOverrides.frames = null
         CameraGeometryDiagnostics.reset()
         val shown = mutableStateOf(true)
         var unavailable = false
+        val uprightAspect = mutableStateOf<Float?>(null)
         lateinit var activity: Activity
         compose.setContent {
             activity = generateSequence(LocalContext.current) { (it as? ContextWrapper)?.baseContext }
                 .filterIsInstance<Activity>().first()
             IdentifiedTheme(Appearance()) {
-                if (shown.value) CameraScreen(kind, "Test camera", {},
-                    { shown.value = false }, { unavailable = true })
+                if (shown.value) CameraScreen(
+                    kind,
+                    "Test camera",
+                    {},
+                    { shown.value = false },
+                    { unavailable = true },
+                    cardAspect = uprightAspect.value ?: .75f,
+                    onCardAspect = { uprightAspect.value = it },
+                    inlineCard = if (kind == CaptureKind.CARD) {
+                        { frame, controls -> Column { frame(); controls() } }
+                    } else null,
+                )
             }
         }
         compose.waitUntil(30_000) { unavailable || CameraGeometryDiagnostics.latestFrame != null }
@@ -68,9 +80,18 @@ class NativeCameraSmokeTest {
         assertEquals(0, frame.top)
         assertEquals(frame.width, frame.right)
         assertEquals(frame.height, frame.bottom)
-        val stage = compose.onNodeWithTag("camera-stage").fetchSemanticsNode().boundsInWindow
-        val region = compose.onNodeWithTag("camera-preview-region").fetchSemanticsNode().boundsInWindow
-        assertEquals("The preview itself fills the stage", stage, region)
+        val stageTag = if (kind == CaptureKind.CARD) "identified-id-frame" else "camera-stage"
+        val stage = compose.onNodeWithTag(stageTag).fetchSemanticsNode().boundsInWindow
+        if (kind == CaptureKind.CARD) {
+            val aspect = compose.runOnIdle { requireNotNull(uprightAspect.value) }
+            assertEquals("Inline ID frame is landscape: the source aspect, never under 4:3",
+                cc.identified.sdk.capture.core.CaptureGeometry.cardFrameAspect(aspect.toDouble()).toFloat(),
+                stage.width / stage.height, .01f)
+            compose.onNodeWithTag("identified-shutter").assertIsDisplayed()
+        } else {
+            val region = compose.onNodeWithTag("camera-preview-region").fetchSemanticsNode().boundsInWindow
+            assertEquals("The preview itself fills the stage", stage, region)
+        }
         compose.runOnIdle {
             fun find(view: android.view.View): PreviewView? {
                 if (view is PreviewView) return view
@@ -80,14 +101,15 @@ class NativeCameraSmokeTest {
                 return null
             }
             val preview = requireNotNull(find(activity.window.decorView))
-            assertEquals("Fit the full image without aspect-fill magnification",
-                PreviewView.ScaleType.FIT_CENTER, preview.scaleType)
+            assertEquals("The ID picture fills its landscape frame; the selfie shows whole",
+                if (kind == CaptureKind.CARD) PreviewView.ScaleType.FILL_CENTER else PreviewView.ScaleType.FIT_CENTER,
+                preview.scaleType)
             assertEquals(stage.width, preview.width.toFloat(), 1f)
             assertEquals(stage.height, preview.height.toFloat(), 1f)
             shown.value = false
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("camera-stage").assertDoesNotExist()
+        compose.onNodeWithTag(stageTag).assertDoesNotExist()
     }
 
     @Test
@@ -148,8 +170,8 @@ class NativeCameraSmokeTest {
         assertTrue(bytes.size > 100)
         val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         assertNotNull(image)
-        assertEquals("Only the saved shot is cropped to the ID guide",
-            1.586,image.width.toDouble()/image.height,0.03)
+        val aspect = maxOf(image.width, image.height).toDouble() / minOf(image.width, image.height)
+        assertEquals("The saved shot keeps the emulator rear camera's 4:3 frame", 4.0 / 3, aspect, 0.03)
         image.recycle()
         compose.runOnIdle { shown.value = false }
         compose.waitForIdle()

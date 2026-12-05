@@ -40,6 +40,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cc.identified.sdk.R
 import cc.identified.sdk.Appearance
 import cc.identified.sdk.ColorSchemePreference
+import cc.identified.sdk.Palette
 import cc.identified.sdk.ui.IdentifiedTheme
 import cc.identified.sdk.capture.core.CaptureGeometry
 import cc.identified.sdk.capture.core.PixelSize
@@ -152,11 +153,8 @@ class CapturePresentationTest {
             val inside = stage.getPixel(stage.width / 2, stage.height / 2)
             val outside = stage.getPixel(10, 10)
             assertEquals(android.graphics.Color.rgb(51, 102, 204), inside)
-            val expectedMask = if (preference == ColorSchemePreference.LIGHT) {
-                android.graphics.Color.WHITE
-            } else {
-                android.graphics.Color.rgb(9, 9, 11)
-            }
+            val expectedMask = if (preference == ColorSchemePreference.LIGHT) Palette.Light.background.toInt()
+                else Palette.Dark.background.toInt()
             assertEquals(expectedMask, outside)
         }
     }
@@ -351,7 +349,16 @@ class CapturePresentationTest {
             val layouts=mutableListOf<TextLayoutResult>()
             hint.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(layouts)) }
             assertEquals(1,layouts.size)
-            assertFalse("$name hint must not overflow its text layout",layouts.single().hasVisualOverflow)
+            val hintLayout = layouts.single()
+            val lastLine = hintLayout.lineCount - 1
+            assertFalse("$name hint must retain its full copy", hintLayout.isLineEllipsized(lastLine))
+            assertEquals(hintLayout.layoutInput.text.length, hintLayout.getLineEnd(lastLine))
+            assertTrue(
+                "$name hint must fit horizontally: ${cameraTextLayoutDiagnostic(hintLayout)}",
+                (0..lastLine).all {
+                    hintLayout.getLineRight(it) - hintLayout.getLineLeft(it) <= hintLayout.size.width + 1f
+                },
+            )
             val hintNode=hint.fetchSemanticsNode()
             val bounds=hintNode.boundsInRoot
             assertTrue("$name primary hint fully visible without scrolling",bounds.top>=viewport.top &&
@@ -405,9 +412,7 @@ class CapturePresentationTest {
             assertEquals(stage.center.y,preview.center.y,1f)
             assertEquals("Circle radius uses the unchanged shorter side",minOf(stage.width,stage.height),minOf(preview.width,preview.height),1f)
             assertEquals("Mask and ring stay in full-stage coordinates",stage,overlay)
-            val guide=compose.onNodeWithTag("camera-face-guide").fetchSemanticsNode().boundsInRoot
-            assertEquals("Portrait guide is higher; landscape stays centred",
-                stage.top+CaptureGeometry.selfieCenterY(PixelSize(stage.width.toDouble(),stage.height.toDouble()), 0.75).toFloat(),guide.center.y,1f)
+            compose.onNodeWithTag("camera-face-guide").assertDoesNotExist()
         }
     }
 
@@ -434,18 +439,19 @@ class CapturePresentationTest {
     @Test fun selfieMaskHidesTheFeedOutsideTheCircle() {
         compose.setContent {
             IdentifiedTheme(Appearance()) {
-                CameraStage(CaptureKind.SELFIE, CaptureFeedback()) {
+                CameraStage(CaptureKind.SELFIE, CaptureFeedback(phase = TurnPhase.done)) {
                     Box(Modifier.fillMaxSize().background(Color(0xff40c080)))
                 }
             }
         }
         awaitSnapshotWindow()
+        compose.onNodeWithText("Liveness confirmed").assertDoesNotExist()
         val image = compose.onNodeWithTag("camera-stage").captureToImage().asAndroidBitmap()
         val pixel = image.getPixel((image.width * .03f).toInt(), (image.height * .4f).toInt())
         assertEquals(android.graphics.Color.BLACK, pixel)
         val centerY = CaptureGeometry.selfieCenterY(PixelSize(image.width.toDouble(), image.height.toDouble()), 0.75)
         val inside = image.getPixel(image.width / 2, centerY.toInt())
-        assertTrue("Camera feed is visible inside the circle", android.graphics.Color.green(inside) > 120)
+        assertEquals("Camera feed stays clear inside the circle", android.graphics.Color.rgb(64, 192, 128), inside)
     }
 
 }

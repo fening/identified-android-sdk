@@ -116,6 +116,7 @@ internal data class HostedSession(
     data class Branding(
         @SerialName("display_name") val displayName: String? = null,
         @SerialName("primary_color") val primaryColor: String? = null,
+        @SerialName("support_email") val supportEmail: String? = null,
     )
 }
 
@@ -152,6 +153,7 @@ internal data class VerificationCase(
     @SerialName("identity_outcome") val identityOutcome: String? = null,
     @SerialName("background_outcome") val backgroundOutcome: String? = null,
     @SerialName("submitted_at") val submittedAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("replacement_pending_documents") val replacementPendingDocuments: List<String> = emptyList(),
 )
 
@@ -161,6 +163,7 @@ internal data class VerificationDocument(
     @SerialName("doc_type") val docType: String,
     @SerialName("capture_role") val captureRole: String? = null,
     @SerialName("file_url") val fileUrl: String? = null,
+    @SerialName("media_purged_at") val mediaPurgedAt: String? = null,
     val status: String? = null,
     val superseded: Boolean? = null,
 )

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,24 +90,34 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
         m.errorKey(null)
     }
     CompositionLocalProvider(LocalIdCountry provides country) {
+        val registry = country.nationalId.registry
         Shell(
             m,
             s,
-            if (showsDetails) "id.title" else "id.choose.title",
-            if (showsDetails) "id.subtitle" else "id.choose.subtitle",
-            FlowScreen.ID_DETAILS,
+            step = FlowScreen.ID_DETAILS,
+            titleCopy = when {
+                !showsDetails -> c.text("id.choose.title")
+                isNationalId -> c.text("id.details.title", country.nationalIdLabel(c.language))
+                else -> c.text("id.title")
+            },
+            subtitleCopy = when {
+                !showsDetails -> c.text("id.choose.subtitle")
+                isNationalId && registry != null -> c.text("id.details.registry", registry)
+                else -> c.text("id.subtitle")
+            },
             onBack = if (backToChoice) ({ showsDetails = false; m.errorKey(null) }) else null,
             footer = {
                 if (showsDetails)
                     Primary(
-                        c.text(when {
-                            s.busy -> "flow.saving"
-                            s.canPhotographAfterIdDetails -> "brief.take_id_photo"
-                            else -> "flow.continue"
-                        }),
+                        c.text(if (s.busy) "flow.saving" else "id.next"),
                         !s.busy && options.isNotEmpty() && number.isNotBlank(),
                     ) {
                         m.saveIdDetails(dob, type, number, issuer, country.code)
+                    }
+                else if (options.isNotEmpty())
+                    Primary(c.text("id.next"), type.isNotEmpty() && !s.busy, tag = "identified-id-next") {
+                        m.errorKey(null)
+                        showsDetails = true
                     }
             },
         ) {
@@ -121,7 +132,7 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
                         showsIssuerPicker = true
                     }
                 }
-                SecondaryDate(dob, enabled = !s.busy) { showsDobPicker = true }
+                // The web's order: the number, its hint, then the date of birth.
                 Field(
                     if (isNationalId) country.numberLabel(c.language) else c.text("id.number"),
                     number,
@@ -132,7 +143,9 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
                             androidx.compose.ui.text.input.KeyboardType.Number
                         else androidx.compose.ui.text.input.KeyboardType.Text,
                 )
-                if (isNationalId) Support(country.hint(c.language))
+                if (isNationalId)
+                    Support(if (country.code == IdCountries.defaultCode) c.text("id.hint.ghana") else country.hint(c.language))
+                SecondaryDate(dob, enabled = !s.busy) { showsDobPicker = true }
             } else {
                 if (options.isNotEmpty()) {
                     SelectionField(
@@ -143,12 +156,20 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
                     ) {
                         showsCountryPicker = true
                     }
+                    Text(
+                        c.text("id.choose.hint"),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        color = faintTone(),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
                 Column(
                     Modifier.fillMaxWidth()
-                        .clip(cardShape())
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.background)
+                        .selectableGroup()
                         .semantics { contentDescription = c.text("id.type") },
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     options.forEach { option ->
                         IdTypeRow(option.key, country, selected = type == option.key, enabled = !s.busy) {
@@ -158,7 +179,6 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
                                 issuer = ""
                             }
                             m.errorKey(null)
-                            showsDetails = true
                         }
                     }
                 }
@@ -196,37 +216,36 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
     }
 }
 
-/** One ID type on "Provide an ID": a tonal row that moves on to the details when tapped. */
+/** One ID type on "Provide an ID": a radio row, as on the web. Next moves on to the details. */
 @Composable
 private fun IdTypeRow(key: String, country: IdCountry, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val c = LocalCopy.current
     val title = if (key == IDDetailsInput.nationalID) country.nationalIdLabel(c.language) else c.idType(key)
     val registry = country.nationalId.registry
-    val detail =
-        if (key == IDDetailsInput.nationalID && registry != null) c.text("id.recommended", registry)
-        else c.idTypeDetail(key)
+    val detail = if (key == IDDetailsInput.nationalID && registry != null) c.text("id.recommended", registry) else null
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .background(if (selected) accentSoft() else MaterialTheme.colorScheme.surface)
-            .selectable(selected = selected, enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .testTag("identified-id-type-$key")
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 title,
                 style =
                     MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
+                        fontSize = 15.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                     ),
             )
-            if (detail.isNotEmpty())
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (detail != null)
+                Text(detail, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 
