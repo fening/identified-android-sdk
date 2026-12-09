@@ -9,7 +9,7 @@ selfie, proof of address, review, status and correction flow as the iOS SDK.
 Use Google Maven and Maven Central in the host app’s repository list.
 
 ```kotlin
-dependencies { implementation("cc.identified:identified-sdk:0.3.0") }
+dependencies { implementation("cc.identified:identified-sdk:0.3.1") }
 ```
 
 ## Install (JitPack alternative)
@@ -23,7 +23,7 @@ dependencyResolutionManagement {
 ```
 
 ```kotlin
-dependencies { implementation("com.github.fening:identified-android-sdk:0.3.0") }
+dependencies { implementation("com.github.fening:identified-android-sdk:0.3.1") }
 ```
 
 The host still declares the Android library, Kotlin Android, Compose compiler,

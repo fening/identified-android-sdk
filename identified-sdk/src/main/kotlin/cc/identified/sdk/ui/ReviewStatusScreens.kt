@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -603,61 +604,137 @@ private fun OkChip(text: String) {
     )
 }
 
-/** `VerifiedBadge` in FlowKit: a blue shield with a tick and a burst behind it. Plays once. */
+/**
+ * The mockup's "Verified shield" celebration (`identified-ui-white.html`): a scalloped olive badge
+ * spins in, the blue shield pops, the tick draws and confetti flings out and fades. Plays once;
+ * reduced motion shows the end state.
+ */
 @Composable
 private fun VerifiedBadge() {
     val label = LocalCopy.current.text("status.chip.verified")
     val still = reducedMotion()
-    val shown = remember { androidx.compose.animation.core.Animatable(if (still) 1f else 0f) }
+    val time = remember { androidx.compose.animation.core.Animatable(if (still) VerifiedCelebration.DURATION else 0f) }
     LaunchedEffect(Unit) {
-        if (!still) shown.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = .6f, stiffness = 300f))
-    }
-    Canvas(
-        Modifier.size(96.dp)
-            .graphicsLayer {
-                val scale = .6f + .4f * shown.value
-                scaleX = scale
-                scaleY = scale
-                alpha = shown.value.coerceIn(0f, 1f)
-            }
-            .clearAndSetSemantics { contentDescription = label },
-    ) {
-        val u = size.width / 96f
-        fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x * u, y * u)
-        for (i in 0 until 12) {
-            val a = i * Math.PI / 6
-            drawLine(
-                Color(if (i % 2 == 1) 0xFFF2B705 else 0xFF7C9A52),
-                o(48f + (kotlin.math.cos(a) * 34).toFloat(), 48f + (kotlin.math.sin(a) * 34).toFloat()),
-                o(48f + (kotlin.math.cos(a) * 42).toFloat(), 48f + (kotlin.math.sin(a) * 42).toFloat()),
-                3f * u,
-                androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-        }
-        val shield = androidx.compose.ui.graphics.Path().apply {
-            moveTo(48f * u, 18f * u)
-            lineTo(70f * u, 26f * u)
-            lineTo(70f * u, 42f * u)
-            cubicTo(70f * u, 56f * u, 60.5f * u, 66f * u, 48f * u, 70f * u)
-            cubicTo(35.5f * u, 66f * u, 26f * u, 56f * u, 26f * u, 42f * u)
-            lineTo(26f * u, 26f * u)
-            close()
-        }
-        drawPath(shield, Color(0xFF1A62D2))
-        val tick = androidx.compose.ui.graphics.Path().apply {
-            moveTo(38f * u, 46f * u)
-            lineTo(45f * u, 53f * u)
-            lineTo(59f * u, 38f * u)
-        }
-        drawPath(
-            tick,
-            Color.White,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                4.5f * u,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                join = androidx.compose.ui.graphics.StrokeJoin.Round,
-            ),
+        if (still) return@LaunchedEffect
+        // Wait for the first frame and the screen transition so the burst from zero is seen, not skipped.
+        androidx.compose.runtime.withFrameNanos { }
+        kotlinx.coroutines.delay(300)
+        time.animateTo(
+            VerifiedCelebration.DURATION,
+            androidx.compose.animation.core.tween((VerifiedCelebration.DURATION * 1000).toInt(), easing = androidx.compose.animation.core.LinearEasing),
         )
+    }
+    Canvas(Modifier.size(132.dp, 112.dp).clearAndSetSemantics { contentDescription = label }) {
+        VerifiedCelebration.draw(this, time.value.toDouble())
+    }
+}
+
+/** The celebration's keyframes in seconds, from the mockup's 4.5 s CSS loop, played once. */
+internal object VerifiedCelebration {
+    const val DURATION = 4.2f
+
+    private fun span(t: Double, a: Double, b: Double) = ((t - a) / (b - a)).coerceIn(0.0, 1.0)
+    private fun easeOut(p: Double) = 1 - (1 - p) * (1 - p) * (1 - p)
+    private fun easeOutBack(p: Double): Double {
+        val c = 1.9
+        val q = p - 1
+        return 1 + (c + 1) * q * q * q + c * q * q
+    }
+
+    /** Badge scale and rotation in degrees. */
+    fun burst(t: Double): Pair<Double, Double> {
+        val p = span(t, 0.0, 0.63)
+        return maxOf(0.0, easeOutBack(p)) to -40 * (1 - easeOut(p))
+    }
+
+    fun shield(t: Double): Double = when {
+        t < 0.27 -> 0.0
+        t < 0.9 -> 1.12 * easeOut(span(t, 0.27, 0.9))
+        else -> 1.12 - 0.12 * easeOut(span(t, 0.9, 1.26))
+    }
+
+    fun tick(t: Double): Double = easeOut(span(t, 0.99, 1.62))
+
+    /** A confetti bit: offset as a multiple of its fling vector, scale and opacity. */
+    data class Bit(val offset: Double, val scale: Double, val opacity: Double)
+
+    fun bit(t: Double): Bit = when {
+        t < 1.17 -> Bit(-2.0, 0.4, 0.0)
+        t < 3.15 -> easeOut(span(t, 1.17, 3.15)).let { Bit(-2 + 2 * it, 0.4 + 0.6 * it, span(t, 1.17, 1.62)) }
+        else -> Bit(easeOut(span(t, 3.15, 4.14)), 1.0, 1 - span(t, 3.15, 4.14))
+    }
+
+    private val badge = floatArrayOf(66f, 8f, 76f, 16f, 88f, 13f, 92f, 25f, 104f, 29f, 101f, 41f, 109f, 51f, 101f, 61f, 104f, 73f,
+        92f, 77f, 88f, 89f, 76f, 86f, 66f, 94f, 56f, 86f, 44f, 89f, 40f, 77f, 28f, 73f, 31f, 61f, 23f, 51f, 31f, 41f, 28f, 29f,
+        40f, 25f, 44f, 13f, 56f, 16f)
+
+    private class Piece(val cx: Float, val cy: Float, val fx: Float, val fy: Float, val color: Long, val arc: FloatArray? = null, val r: Float = 0f)
+
+    private val pieces = listOf(
+        Piece(102f, 27f, 8f, -8f, 0xFF7C9A52, floatArrayOf(100f, 20f, 106f, 28f, 100f, 34f)),
+        Piece(27f, 90f, -8f, 8f, 0xFF7C9A52, floatArrayOf(28f, 84f, 22f, 90f, 30f, 96f)),
+        Piece(104f, 88f, 8f, 8f, 0xFFF2B705, r = 3f),
+        Piece(24f, 30f, -8f, -8f, 0xFFE8590C, r = 3f),
+        Piece(114f, 56f, 10f, 0f, 0xFF1A62D2, r = 2f),
+        Piece(18f, 60f, -10f, 0f, 0xFFF2B705, r = 2f),
+        Piece(92f, 104f, 4f, 10f, 0xFFE8590C, r = 2f),
+    )
+
+    fun draw(scope: androidx.compose.ui.graphics.drawscope.DrawScope, t: Double) = with(scope) {
+        val u = minOf(size.width / 132f, size.height / 112f)
+        withTransform({
+            translate((size.width - 132f * u) / 2, (size.height - 112f * u) / 2)
+            scale(u, u, androidx.compose.ui.geometry.Offset.Zero)
+        }) {
+            val (bs, br) = burst(t)
+            val badgePath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(badge[0], badge[1])
+                for (i in 2 until badge.size step 2) lineTo(badge[i], badge[i + 1])
+                close()
+            }
+            withTransform({
+                rotate(br.toFloat(), androidx.compose.ui.geometry.Offset(66f, 56f))
+                scale(bs.toFloat(), bs.toFloat(), androidx.compose.ui.geometry.Offset(66f, 56f))
+            }) { drawPath(badgePath, Color(0xFFF0F3EA)) }
+
+            val ss = shield(t).toFloat()
+            if (ss > 0f) withTransform({ scale(ss, ss, androidx.compose.ui.geometry.Offset(66f, 55f)) }) {
+                drawPath(
+                    androidx.compose.ui.graphics.Path().apply {
+                        moveTo(66f, 30f); lineTo(88f, 38f); lineTo(88f, 53f)
+                        cubicTo(88f, 67f, 79f, 76f, 66f, 80f)
+                        cubicTo(53f, 76f, 44f, 67f, 44f, 53f)
+                        lineTo(44f, 38f); close()
+                    },
+                    Color(0xFF1A62D2),
+                )
+                val drawn = tick(t).toFloat()
+                if (drawn > 0f) {
+                    val full = androidx.compose.ui.graphics.Path().apply { moveTo(56f, 55f); lineTo(63f, 62f); lineTo(77f, 47f) }
+                    val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(full, false) }
+                    val part = androidx.compose.ui.graphics.Path()
+                    measure.getSegment(0f, measure.length * drawn, part, true)
+                    drawPath(part, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(4f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                }
+            }
+
+            val b = bit(t)
+            if (b.opacity > 0) for (p in pieces) {
+                withTransform({
+                    translate(p.fx * b.offset.toFloat(), p.fy * b.offset.toFloat())
+                    scale(b.scale.toFloat(), b.scale.toFloat(), androidx.compose.ui.geometry.Offset(p.cx, p.cy))
+                }) {
+                    val color = Color(p.color).copy(alpha = b.opacity.toFloat())
+                    val arc = p.arc
+                    if (arc != null) drawPath(
+                        androidx.compose.ui.graphics.Path().apply { moveTo(arc[0], arc[1]); quadraticTo(arc[2], arc[3], arc[4], arc[5]) },
+                        color,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(3f, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    )
+                    else drawCircle(color, p.r, androidx.compose.ui.geometry.Offset(p.cx, p.cy))
+                }
+            }
+        }
     }
 }
 
