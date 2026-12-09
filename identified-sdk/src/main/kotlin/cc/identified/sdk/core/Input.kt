@@ -2,6 +2,7 @@ package cc.identified.sdk.core
 
 import java.util.Calendar
 import java.util.Date
+import java.text.Normalizer
 import java.util.Locale
 import java.util.MissingResourceException
 import kotlin.math.roundToInt
@@ -85,6 +86,19 @@ internal object IDDetailsInput {
             ?: key.split('_')
                 .filter { it.isNotEmpty() }
                 .joinToString(" ") { it.replaceFirstChar { c -> c.uppercaseChar() } }
+
+    private val ghanaPinSeparators = Regex("[\\s\\p{Z}\\p{Pd}−]")
+    private val partialGhanaPinNumber = Regex("(?:[0-9]{1,9}|[0-9]{9}[A-Z0-9])")
+
+    /** Match the hosted flow's editable Ghana Card PIN format. */
+    fun formatGhanaCardPin(value: String): String {
+        val compact = Normalizer.normalize(value, Normalizer.Form.NFKC)
+            .uppercase(Locale.ROOT).replace(ghanaPinSeparators, "")
+        if (compact.isEmpty() || compact == "G" || compact == "GH" || compact == "GHA") return compact
+        val number = compact.removePrefix("GHA")
+        if (!partialGhanaPinNumber.matches(number)) return value
+        return if (number.length == 10) "GHA-${number.take(9)}-${number.last()}" else "GHA-$number"
+    }
 
     fun isValidGhanaCard(value: String) =
         Regex("^GHA-[0-9]{9}-[0-9A-Za-z]$", RegexOption.IGNORE_CASE).matches(value.trim())

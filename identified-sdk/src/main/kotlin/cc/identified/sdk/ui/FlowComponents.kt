@@ -221,6 +221,7 @@ internal fun Field(
     onChange: (String) -> Unit,
     type: KeyboardType = KeyboardType.Text,
     enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val interactions = remember {
         androidx.compose.foundation.interaction.MutableInteractionSource()
@@ -257,7 +258,8 @@ internal fun Field(
                     .semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box(
-                    Modifier.padding(horizontal = 14.dp).padding(top = 16.dp, bottom = 12.dp),
+                    Modifier.padding(start = 14.dp, end = if (trailing == null) 14.dp else 54.dp)
+                        .padding(top = 16.dp, bottom = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     inner()
@@ -281,9 +283,12 @@ internal fun Field(
                         .clearAndSetSemantics {}
                 else
                     Modifier.align(Alignment.CenterStart)
-                        .padding(start = 14.dp)
+                        .padding(start = 14.dp, end = if (trailing == null) 0.dp else 54.dp)
                         .clearAndSetSemantics {},
         )
+        if (trailing != null) {
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 3.dp)) { trailing() }
+        }
     }
 }
 

@@ -10,6 +10,19 @@ import org.junit.Test
 /** The issuing-country list and number rules, kept in step with the web's idCountries.ts. */
 class IdCountriesTest {
     @Test
+    fun ghanaPinFormattingSupportsTypingAndPasting() {
+        assertEquals("", IDDetailsInput.formatGhanaCardPin(""))
+        assertEquals("G", IDDetailsInput.formatGhanaCardPin("g"))
+        assertEquals("GHA", IDDetailsInput.formatGhanaCardPin("gha-"))
+        assertEquals("GHA-1", IDDetailsInput.formatGhanaCardPin("1"))
+        assertEquals("GHA-123456789", IDDetailsInput.formatGhanaCardPin("GHA-123456789"))
+        assertEquals("GHA-123456789-0", IDDetailsInput.formatGhanaCardPin("GHA-1234567890"))
+        assertEquals("GHA-123456789-A", IDDetailsInput.formatGhanaCardPin("gha – 123456789 – a"))
+        assertEquals("AC1234567", IDDetailsInput.formatGhanaCardPin("AC1234567"))
+        assertEquals("12345678901", IDDetailsInput.formatGhanaCardPin("12345678901"))
+    }
+
+    @Test
     fun listsEveryAfricanCountryOnceWithGhanaAsTheDefault() {
         assertEquals(54, IdCountries.all.size)
         assertEquals(IdCountries.all.size, IdCountries.all.map { it.code }.toSet().size)

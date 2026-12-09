@@ -75,6 +75,7 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
     }
     val country = IdCountries.country(countryCode)
     val isNationalId = type == IDDetailsInput.nationalID
+    val isGhanaCard = isNationalId && country.code == IdCountries.defaultCode
     val issuerCodes = IDDetailsInput.passportIssuerOptions(s.session, type)
     val issuers = remember(issuerCodes, c.locale) {
         val other = IDDetailsInput.otherPassportIssuer
@@ -133,18 +134,21 @@ internal fun IdScreen(m: FlowViewModel, s: FlowState) {
                     }
                 }
                 // The web's order: the number, its hint, then the date of birth.
-                Field(
-                    if (isNationalId) country.numberLabel(c.language) else c.text("id.number"),
-                    number,
-                    "identified-id-number",
-                    { number = it },
-                    type =
-                        if (isNationalId && country.nationalId.pattern?.startsWith("^\\d") == true)
-                            androidx.compose.ui.text.input.KeyboardType.Number
-                        else androidx.compose.ui.text.input.KeyboardType.Text,
-                )
-                if (isNationalId)
-                    Support(if (country.code == IdCountries.defaultCode) c.text("id.hint.ghana") else country.hint(c.language))
+                if (isGhanaCard) {
+                    GhanaPinField(country.numberLabel(c.language), number, !s.busy) { number = it }
+                } else {
+                    Field(
+                        if (isNationalId) country.numberLabel(c.language) else c.text("id.number"),
+                        number,
+                        "identified-id-number",
+                        { number = it },
+                        type =
+                            if (isNationalId && country.nationalId.pattern?.startsWith("^\\d") == true)
+                                androidx.compose.ui.text.input.KeyboardType.Number
+                            else androidx.compose.ui.text.input.KeyboardType.Text,
+                    )
+                    if (isNationalId) Support(country.hint(c.language))
+                }
                 SecondaryDate(dob, enabled = !s.busy) { showsDobPicker = true }
             } else {
                 if (options.isNotEmpty()) {
