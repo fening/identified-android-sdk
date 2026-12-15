@@ -105,6 +105,18 @@ class ApiClientTests {
         }
 
     @Test
+    fun flagsAnIdPhotoKeptWithNoCardDetected() =
+        runBlocking<Unit> {
+            server.enqueue(MockResponse().setBody("""{"success":true,"documentUrl":"url"}"""))
+            client.uploadDocument("c", "government_id", null, byteArrayOf(1), "image/jpeg", DocumentCaptureSource.MANUAL, cardNotDetected = true)
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue(body.substringAfter("name=\"card_not_detected\"").substringBefore("\r\n--").endsWith("\r\n\r\ntrue"))
+            server.enqueue(MockResponse().setBody("""{"success":true,"documentUrl":"url"}"""))
+            client.uploadDocument("c", "government_id", null, byteArrayOf(1), "image/jpeg", DocumentCaptureSource.MANUAL)
+            assertFalse(server.takeRequest().body.readUtf8().contains("card_not_detected"))
+        }
+
+    @Test
     fun multipartIsOrderedAndUploadDoesNotNeedEnvelope() =
         runBlocking<Unit> {
             server.enqueue(MockResponse().setBody("""{"success":true,"documentUrl":"url"}"""))
@@ -425,5 +437,25 @@ class ApiClientTests {
         } catch (error: ApiException) {
             assertEquals(429, error.status)
         }
+    }
+
+    @Test
+    fun resolvesTheBusinessLogoAgainstTheApiBase() =
+        runBlocking<Unit> {
+            respond(
+                """{"id":"s","subject_ref":"u","profile_key":"p","status":"active",
+                   "branding":{"display_name":"Kora Lending","logo_url":"/api/v1/tenant-logos/t-1?v=abc123"}}"""
+            )
+            val session = client.currentSession()
+            assertEquals(server.url("/api/v1/tenant-logos/t-1?v=abc123").toString(), session.branding?.logoUrl)
+            assertEquals("Kora Lending", session.branding?.displayName)
+        }
+
+    @Test
+    fun dropsALogoThatIsNotAnApiPath() {
+        assertNull(client.assetUrl(null))
+        assertNull(client.assetUrl("https://elsewhere.test/logo.png"))
+        assertNull(client.assetUrl("//elsewhere.test/logo.png"))
+        assertNull(client.assetUrl("javascript:alert(1)"))
     }
 }

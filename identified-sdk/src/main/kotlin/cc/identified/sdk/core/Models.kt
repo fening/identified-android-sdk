@@ -117,6 +117,11 @@ internal data class HostedSession(
         @SerialName("display_name") val displayName: String? = null,
         @SerialName("primary_color") val primaryColor: String? = null,
         @SerialName("support_email") val supportEmail: String? = null,
+        /**
+         * The business's uploaded logo. The API sends a path on its own origin;
+         * [ApiClient.currentSession] replaces it with the absolute URL.
+         */
+        @SerialName("logo_url") val logoUrl: String? = null,
     )
 }
 

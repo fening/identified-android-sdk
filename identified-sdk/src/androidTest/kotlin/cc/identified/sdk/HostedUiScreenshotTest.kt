@@ -199,7 +199,7 @@ class HostedUiScreenshotTest {
         compose.onNodeWithText("Review by Test business").assertIsDisplayed()
         compose.onNodeWithText("Today,", substring = true).assertIsDisplayed()
         compose.onNodeWithText("ID checked with NIA").assertDoesNotExist()
-        compose.onNodeWithTag("identified-done").assertTextContains("Done")
+        compose.onNodeWithTag("identified-done").assertTextContains("Return to Test business")
     }
 
     @Test fun checklistPhotographsNextIDSideInOneTap() {

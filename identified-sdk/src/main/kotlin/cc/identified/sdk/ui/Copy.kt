@@ -534,6 +534,9 @@ internal class Copy(private val context: Context, private val selectedLocale: St
                 "capture.upload_instead" -> R.string.identified_capture_upload_instead
                 "confirm.title" -> R.string.identified_confirm_title
                 "confirm.body" -> R.string.identified_confirm_body
+                "card_check.retake" -> R.string.identified_card_check_retake
+                "card_check.keep" -> R.string.identified_card_check_keep
+                "card_check.retake_button" -> R.string.identified_card_check_retake_button
                 "camera.retake_photo" -> R.string.identified_camera_retake_photo
                 "documents.uploading_detail" -> R.string.identified_documents_uploading_detail
                 "selfie.lede" -> R.string.identified_selfie_lede

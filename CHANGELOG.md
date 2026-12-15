@@ -3,7 +3,27 @@
 Versions follow the git tags of this repository and the Maven Central version of
 `cc.identified:identified-sdk`. Each version is published once and never changed.
 
-## 0.3.1 (unreleased)
+## 0.3.2 (2026-12-14)
+
+### Added
+- **Retake an ID photo that shows no card.** Each ID card photo, manual or automatic, is
+  checked with the same on-device card detector as auto-capture. A photo with no card asks
+  for a retake. After two failed retakes the applicant may keep it: the upload sends
+  `card_not_detected=true` and the case goes to manual review ("card not detected"), as on
+  the web. A Ghana Card is not checked.
+- **Business logo in the header.** When the business has uploaded a logo in the Identified
+  console, the header shows it on a small rounded tile beside the business name, as on the
+  web. Without one, or while it loads or if it fails, the initial badge shows as before.
+
+### Fixed
+- **Back camera on Android 17.** CameraX 1.4 failed to start a camera that reports a
+  dynamic-range profile it does not know (the Android 17 emulator's back camera does), so the
+  ID and Ghana Card PIN cameras showed "camera unavailable". The SDK now uses CameraX 1.6.2.
+
+### Dependencies
+- `androidx.camera:camera-camera2`, `camera-lifecycle` and `camera-view` move from 1.4.2 to 1.6.2.
+
+## 0.3.1 (2026-12-09)
 
 ### Added
 - **Ghana Card PIN scanner.** When the applicant picks Ghana Card, the PIN field gets a

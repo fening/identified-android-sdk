@@ -10,6 +10,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -69,8 +70,27 @@ internal class ApiClient(
             .writeTimeout(uploadTimeout, TimeUnit.SECONDS)
             .build()
 
-    suspend fun currentSession(): HostedSession =
-        decode(exchange(request("GET", "api/v1/sessions/current")))
+    suspend fun currentSession(): HostedSession {
+        val session: HostedSession = decode(exchange(request("GET", "api/v1/sessions/current")))
+        val branding = session.branding ?: return session
+        return session.copy(branding = branding.copy(logoUrl = assetUrl(branding.logoUrl)))
+    }
+
+    /**
+     * Resolves a path the API returns for a public asset (the business logo,
+     * `/api/v1/tenant-logos/…?v=…`) against [baseUrl], the same way requests are
+     * built. Only the API's own paths are accepted: anything else, an absolute
+     * URL included, is dropped and the header shows the initial.
+     */
+    fun assetUrl(path: String?): String? {
+        val value = path?.trim().orEmpty()
+        if (!value.startsWith("/") || value.startsWith("//")) return null
+        val parsed = "https://placeholder.invalid$value".toHttpUrlOrNull() ?: return null
+        val builder = base.newBuilder()
+        parsed.pathSegments.filter { it.isNotEmpty() }.forEach { builder.addPathSegment(it) }
+        builder.encodedQuery(parsed.encodedQuery)
+        return builder.build().toString()
+    }
 
     suspend fun saveMetadata(patch: JsonObject) {
         ignored(exchange(request("PATCH", "api/v1/sessions/metadata", patch)))
@@ -162,6 +182,7 @@ internal class ApiClient(
         mimeType: String,
         captureMethod: DocumentCaptureSource? = null,
         uploadId: UUID? = null,
+        cardNotDetected: Boolean = false,
     ) {
         val body =
             MultipartBody.Builder()
@@ -172,6 +193,9 @@ internal class ApiClient(
                     if (captureRole != null) addFormDataPart("capture_role", captureRole)
                     if (captureMethod != null) addFormDataPart("capture_source", captureMethod.wireValue)
                     if (uploadId != null) addFormDataPart("client_upload_id", uploadId.toString())
+                    // The camera found no card and the applicant kept the photo after
+                    // the retakes offered; the server sends the case to manual review.
+                    if (cardNotDetected) addFormDataPart("card_not_detected", "true")
                     addFormDataPart(
                         "file",
                         uploadFilename(docType, mimeType),

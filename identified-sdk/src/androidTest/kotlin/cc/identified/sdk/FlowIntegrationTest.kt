@@ -152,6 +152,24 @@ class FlowIntegrationTest {
         compose.onNodeWithText(text).performClick()
     }
 
+    /**
+     * Leaves the flow the only way a user can: there is no close button, so
+     * Back walks back through the steps and, on the first screen, ends the flow.
+     */
+    private fun leaveWithBack() {
+        // Back is ignored while a step is loading, so pace the presses.
+        repeat(12) {
+            if (scenario!!.state == androidx.lifecycle.Lifecycle.State.DESTROYED) return
+            runCatching { scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
+            compose.waitForIdle()
+            Thread.sleep(400)
+        }
+        if (scenario!!.state != androidx.lifecycle.Lifecycle.State.DESTROYED) {
+            val hierarchy = runCatching { compose.onRoot().printToString() }.getOrElse { it.message.orEmpty() }
+            throw AssertionError("Back did not leave the flow; hierarchy=$hierarchy")
+        }
+    }
+
     private fun awaitResult(): IdentifiedResult {
         compose.waitUntil(15_000) {
             scenario!!.state == androidx.lifecycle.Lifecycle.State.DESTROYED
@@ -190,7 +208,7 @@ class FlowIntegrationTest {
         }
         scenario!!.recreate()
         awaitTag("begin")
-        tap("close")
+        leaveWithBack()
         assertEquals(IdentifiedResult.Cancelled, awaitResult())
     }
 
@@ -204,7 +222,7 @@ class FlowIntegrationTest {
         launch()
         awaitText("Accueil Canada de Test business")
         awaitText("Welcome details from Test business")
-        tapText("Commencer la vérification")
+        tapText("Commencer")
         compose.onNodeWithText("Avant de continuer").assertExists()
         tap("installation-opt-in")
         tap("consent-toggle")
@@ -243,7 +261,7 @@ class FlowIntegrationTest {
         backend.publishedCopy = true
         backend.offerInstallationRecognition = true
         launch()
-        tapText("Commencer la vérification")
+        tapText("Commencer")
         tap("consent-toggle")
         tap("installation-opt-in")
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -319,7 +337,7 @@ class FlowIntegrationTest {
         tap("consent-toggle")
         tap("continue")
         awaitTag("id-number")
-        compose.onNodeWithText("Your ID details").assertExists()
+        assertTrue(listOf("Your ID details", "Your Ghana Card details").any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() })
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         assertEquals(IdentifiedResult.Cancelled, awaitResult())
@@ -361,7 +379,7 @@ class FlowIntegrationTest {
         val first = backend.requests.single { it.path == "/api/v1/sessions/metadata" }
         assertEquals("GBR", JSONObject(first.body.clone().readUtf8()).getJSONObject("metadata").getString("passport_issuer"))
         compose.onNodeWithContentDescription("Back").performClick()
-        tap("close")
+        leaveWithBack()
         assertEquals(IdentifiedResult.Cancelled, awaitResult())
 
         backend.caseStatus = "changes_requested"
@@ -382,6 +400,85 @@ class FlowIntegrationTest {
         val metadata = JSONObject(last.body.clone().readUtf8()).getJSONObject("metadata")
         assertEquals("state_id", metadata.getString("id_type"))
         assertFalse(metadata.has("passport_issuer"))
+    }
+
+    /** A light card with print, filling the camera guide of a 1280x960 still. */
+    private fun syntheticCard(): ByteArray {
+        val width = 1280
+        val height = 960
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(28, 28, 28)) }
+        val guide = cc.identified.sdk.capture.core.CardDetector.guideBounds(width, height)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(176, 176, 176) }
+        canvas.drawRect(guide.left.toFloat(), guide.top.toFloat(), guide.right.toFloat(), guide.bottom.toFloat(), paint)
+        paint.color = android.graphics.Color.rgb(65, 65, 65)
+        var y = guide.top + 128
+        while (y < guide.bottom - 96) {
+            canvas.drawRect((guide.left + 144).toFloat(), y.toFloat(), (guide.right - 144).toFloat(), (y + 8).toFloat(), paint)
+            y += 36
+        }
+        return try {
+            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun cardNotDetectedFields(): List<String?> =
+        backend.requests.filter { it.path?.endsWith("/documents") == true }.map { upload ->
+            Regex("name=\"card_not_detected\"[^\\r\\n]*(?:\\r\\n[^\\r\\n]+)*\\r\\n\\r\\n([^\\r\\n]+)")
+                .find(String(upload.body.clone().readByteArray(), Charsets.ISO_8859_1))?.groupValues?.get(1)
+        }
+
+    @Test
+    fun cardlessIdPhotoIsRetakenThenSentForReview() {
+        backend.resumed = true
+        backend.metadataComplete = true // a passport: not a Ghana Card, so its photos are checked
+        CaptureOverrides.checkCards = true
+        try {
+            launch()
+            tap("begin")
+            tap("continue")
+            repeat(2) {
+                tapText("Capture test frame")
+                awaitTag("card-check")
+                awaitText("We can’t see an ID card in this photo. Hold your card inside the frame so all four edges show, then take the photo again.")
+                tag("use-photo").assertDoesNotExist()
+                tag("retake").assertTextContains("Retake photo")
+                tap("retake")
+            }
+            tapText("Capture test frame")
+            awaitText("We still can’t see an ID card in this photo. You can continue with it, and someone will check it by hand, or try again.")
+            tap("use-photo")
+            compose.waitUntil(15_000) { backend.uploads.isNotEmpty() }
+            assertEquals(listOf("license_front"), backend.uploads)
+            assertEquals(listOf("true"), cardNotDetectedFields())
+        } finally {
+            CaptureOverrides.checkCards = false
+        }
+    }
+
+    @Test
+    fun aPhotoShowingACardIsKeptWithoutAFlag() {
+        backend.resumed = true
+        backend.metadataComplete = true
+        val card = syntheticCard()
+        CaptureOverrides.frames = { kind -> if (kind == CaptureKind.CARD) mapOf("image" to card) else emptyMap() }
+        CaptureOverrides.checkCards = true
+        try {
+            launch()
+            tap("begin")
+            tap("continue")
+            tapText("Capture test frame")
+            awaitTag("use-photo")
+            tag("card-check").assertDoesNotExist()
+            tap("use-photo")
+            compose.waitUntil(15_000) { backend.uploads.isNotEmpty() }
+            assertEquals(listOf("license_front"), backend.uploads)
+            assertEquals(listOf<String?>(null), cardNotDetectedFields())
+        } finally {
+            CaptureOverrides.checkCards = false
+        }
     }
 
     @SdkSuppress(minSdkVersion = 29)
@@ -461,14 +558,21 @@ class FlowIntegrationTest {
             }
             return false
         }
-        val inRecent = find { it.text?.toString() == name }
-        if (inRecent != null && click(inRecent)) return
+        // Older pickers show the name as text. Newer ones open Downloads as a grid whose tiles
+        // carry "<name>, <size>, <time>" as their description (and a separate "Preview the
+        // file <name>" button, which opens a preview rather than picking the file).
+        fun named(node: AccessibilityNodeInfo) =
+            node.text?.toString() == name || node.contentDescription?.toString()?.startsWith("$name,") == true
+        fun pick(node: AccessibilityNodeInfo) =
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK) || click(node)
+        val inRecent = find(::named)
+        if (inRecent != null && pick(inRecent)) return
         val drawer = find { it.contentDescription?.toString() == "Show roots" }
         if (drawer != null) {
             assertTrue(click(drawer))
             compose.waitUntil(8_000) { find { it.text?.toString() == "Downloads" }?.let(::click) == true }
         }
-        compose.waitUntil(12_000) { find { it.text?.toString() == name }?.let(::click) == true }
+        compose.waitUntil(12_000) { find(::named)?.let(::pick) == true }
     }
 
     @Test
@@ -755,7 +859,7 @@ class FlowIntegrationTest {
             accentPixels++
         assertTrue("Selected calendar date must use the host accent", accentPixels > 20)
         tap("dob-confirm")
-        tap("close")
+        leaveWithBack()
         assertEquals(IdentifiedResult.Cancelled, awaitResult())
     }
 
@@ -783,7 +887,7 @@ class FlowIntegrationTest {
         awaitTag("address-refusal")
         tag("address-refusal").assertTextEquals("Synthetic proof refused: no attempts remain")
         compose.onNodeWithText("Take a photo instead").assertDoesNotExist()
-        tap("close")
+        leaveWithBack()
         assertEquals(IdentifiedResult.Cancelled, awaitResult())
     }
 }

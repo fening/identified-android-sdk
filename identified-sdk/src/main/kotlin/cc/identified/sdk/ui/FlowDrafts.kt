@@ -31,6 +31,11 @@ internal class FlowDrafts {
     var cardCameraAspect by mutableStateOf<Float?>(null)
     var frames by mutableStateOf<Map<String, CapturedPhoto>?>(null)
     var pendingIdPhotoType: String? = null
+    /**
+     * Card-less ID photos per document type, so the retake count survives the
+     * camera closing and reopening (see CardRetakePolicy).
+     */
+    val cardMisses = mutableMapOf<String, Int>()
     var selfieUploadProgress: SelfieUploadProgress? = null
 
     fun prefill(s: HostedSession) {

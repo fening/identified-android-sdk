@@ -235,3 +235,15 @@ internal class CaptureProcessor(
         )
     }
 }
+
+/**
+ * Whether a still shows a card inside the guide, with the same detector and the
+ * same landscape band as auto-capture. Null when it cannot be analysed.
+ */
+internal fun stillShowsCard(bitmap: Bitmap): Boolean? =
+    runCatching {
+        val visible = CaptureGeometry.cardSourceRect(PixelSize(bitmap.width.toDouble(), bitmap.height.toDouble()))
+            ?: return null
+        val size = CaptureGeometry.analysisSize(visible.width / visible.height)
+        CardDetector.assess(CameraPixels.frame(bitmap, visible, size.width, size.height)).detected
+    }.getOrNull()
