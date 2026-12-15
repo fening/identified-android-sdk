@@ -562,4 +562,7 @@
     <string name="identified_contact_brand_fallback">"The business"</string>
     <string name="identified_contact_email_required">"Verify your email address before submitting."</string>
     <string name="identified_contact_phone_required">"Verify your phone number before submitting."</string>
+    <string name="identified_card_check_retake">"We can’t see an ID card in this photo. Hold your card inside the frame so all four edges show, then take the photo again."</string>
+    <string name="identified_card_check_keep">"We still can’t see an ID card in this photo. You can continue with it, and someone will check it by hand, or try again."</string>
+    <string name="identified_card_check_retake_button">"Retake photo"</string>
 </resources>

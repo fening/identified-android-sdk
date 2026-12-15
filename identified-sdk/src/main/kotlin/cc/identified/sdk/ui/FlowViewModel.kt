@@ -45,6 +45,7 @@ internal interface FlowApi {
         mime: String,
         captureMethod: DocumentCaptureSource? = null,
         uploadId: UUID? = null,
+        cardNotDetected: Boolean = false,
     )
 
     suspend fun runBiometricCheck(id: String)
@@ -95,8 +96,9 @@ internal class ClientFlowApi(private val client: ApiClient) : FlowApi {
         mime: String,
         captureMethod: DocumentCaptureSource?,
         uploadId: UUID?,
+        cardNotDetected: Boolean,
     ) {
-        client.uploadDocument(id, type, role, data, mime, captureMethod, uploadId)
+        client.uploadDocument(id, type, role, data, mime, captureMethod, uploadId, cardNotDetected)
     }
 
     override suspend fun runBiometricCheck(id: String) {
@@ -647,7 +649,11 @@ internal class FlowViewModel(
             return@work
         }
         try {
-            api.uploadDocument(requireCase(), type, null, photo.bytes, photo.mimeType, photo.method, photo.uploadId)
+            if (photo.cardCheck == CardPhotoCheck.RETAKE_REQUIRED) return@work
+            api.uploadDocument(
+                requireCase(), type, null, photo.bytes, photo.mimeType, photo.method, photo.uploadId,
+                cardNotDetected = photo.cardCheck.cardNotDetected,
+            )
         } catch (error: ApiException) {
             if (error.code != "invalid_id_photo" && error.status != 413) throw error
             ensureActiveOperation()

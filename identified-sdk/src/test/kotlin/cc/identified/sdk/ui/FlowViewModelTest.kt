@@ -99,8 +99,10 @@ class FlowViewModelTest {
             mime: String,
             captureMethod: DocumentCaptureSource?,
             uploadId: UUID?,
+            cardNotDetected: Boolean,
         ) {
             calls += "upload:$type:$role"
+            uploadCardNotDetected += cardNotDetected
             uploadMethods += captureMethod
             uploadIds += uploadId
             if (failedUploadRole != null && role == failedUploadRole) throw ApiException(503, "Upload interrupted")
@@ -108,6 +110,7 @@ class FlowViewModelTest {
         }
 
         val uploadMethods = mutableListOf<DocumentCaptureSource?>()
+        val uploadCardNotDetected = mutableListOf<Boolean>()
         val uploadIds = mutableListOf<UUID?>()
 
         override suspend fun runBiometricCheck(id: String) {

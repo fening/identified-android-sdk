@@ -15,4 +15,12 @@ internal data class CapturedPhoto(
     val mimeType: String = "image/jpeg",
     val previewBytes: ByteArray? = null,
     val originalDisplayAspect: Float? = null,
+    /**
+     * The card camera's check of this still: true when it found a card, false
+     * when it found none, null when not checked (file uploads, selfies, or a
+     * still that could not be analysed).
+     */
+    val cardFound: Boolean? = null,
+    /** The outcome of the card check at this step, set by the documents screen. */
+    val cardCheck: CardPhotoCheck = CardPhotoCheck.ACCEPTED,
 )

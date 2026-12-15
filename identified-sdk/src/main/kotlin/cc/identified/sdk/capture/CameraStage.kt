@@ -1,5 +1,7 @@
 package cc.identified.sdk.capture
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
@@ -13,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -175,6 +178,8 @@ internal fun CameraStage(
     val ring = if (feedback.phase == TurnPhase.done) colors.success else if (p.good) {
         if (fillLight) colors.positive else Color.White
     } else colors.warning
+    // The countdown sweep is drawn on the guide ring: fade the guide out as it starts.
+    val guideAlpha by animateFloatAsState(if (feedback.countdown == null) 1f else 0f, tween(200), label = "guide")
     val background = when {
         kind == CaptureKind.CARD -> colors.cardBackground
         fillLight -> Color.White
@@ -233,7 +238,7 @@ internal fun CameraStage(
                 drawPath(mask, if (fillLight) Color.White else Color.Black)
                 val turning = p.cue == TurnPhase.left || p.cue == TurnPhase.right
                 // Four arcs with gaps at the diagonals; the turning side's arc gives way to ticks.
-                splitRing(c, r, ring, 4.dp.toPx(), if (!turning) null else if (p.cue == TurnPhase.left) "left" else "right")
+                splitRing(c, r, ring.copy(alpha = ring.alpha * guideAlpha), 4.dp.toPx(), if (!turning) null else if (p.cue == TurnPhase.left) "left" else "right")
                 if (turning) {
                     val left = p.cue == TurnPhase.left
                     val progress = when {
@@ -405,6 +410,8 @@ internal fun SelfieInlineStage(
         p.good -> if (fillLight) colors.positive else Color.White.copy(alpha = .95f)
         else -> colors.warning
     }
+    // The countdown sweep is drawn on the guide ring: fade the guide out as it starts.
+    val guideAlpha by animateFloatAsState(if (feedback.countdown == null) 1f else 0f, tween(200), label = "guide")
     val maxHeight = cameraFrameMaxHeight()
     val tonal = MaterialTheme.colorScheme.surface
     Column(Modifier.fillMaxWidth()) {
@@ -438,7 +445,7 @@ internal fun SelfieInlineStage(
                     }
                     val turning = p.cue == TurnPhase.left || p.cue == TurnPhase.right
                     val side = if (!turning) null else if (p.cue == TurnPhase.left) "left" else "right"
-                    splitRing(c, r, ring.copy(alpha = ring.alpha * .6f), 2 * unit, side)
+                    splitRing(c, r, ring.copy(alpha = ring.alpha * .6f * guideAlpha), 2 * unit, side)
                     if (turning) turnTicks(c, r, p.cue == TurnPhase.left, turnProgress(p), 2.4f * unit)
                     if (feedback.countdown != null)
                         drawArc(

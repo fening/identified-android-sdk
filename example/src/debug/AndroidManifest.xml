@@ -1,3 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:usesCleartextTraffic="true" />
+    <!-- Debug only: local http stacks, and screenshots of the SDK screens (see DebugExampleApp). -->
+    <application android:name=".DebugExampleApp" android:usesCleartextTraffic="true" />
 </manifest>

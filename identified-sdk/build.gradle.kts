@@ -11,7 +11,7 @@ plugins {
 // release must match `version`. `cc.identified` is the Central Portal namespace verified through
 // the identified.cc DNS TXT record. JitPack ignores `group` and serves com.github.fening instead.
 group = "cc.identified"
-version = "0.3.1"
+version = "0.3.2"
 android {
     namespace = "cc.identified.sdk"
     compileSdk = 36
@@ -42,9 +42,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
-    implementation("androidx.camera:camera-camera2:1.4.2")
-    implementation("androidx.camera:camera-lifecycle:1.4.2")
-    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("org.opencv:opencv:4.14.0")

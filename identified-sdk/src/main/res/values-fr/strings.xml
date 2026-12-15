@@ -562,4 +562,7 @@
     <string name="identified_contact_brand_fallback">"L’organisation"</string>
     <string name="identified_contact_email_required">"Vérifiez votre adresse e-mail avant l’envoi."</string>
     <string name="identified_contact_phone_required">"Vérifiez votre numéro de téléphone avant l’envoi."</string>
+    <string name="identified_card_check_retake">"Nous ne voyons aucune pièce d’identité sur cette photo. Placez la carte dans le cadre, les quatre bords visibles, puis reprenez la photo."</string>
+    <string name="identified_card_check_keep">"Nous ne voyons toujours aucune pièce d’identité sur cette photo. Vous pouvez continuer, et quelqu’un la vérifiera, ou réessayer."</string>
+    <string name="identified_card_check_retake_button">"Reprendre la photo"</string>
 </resources>

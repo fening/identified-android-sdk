@@ -87,7 +87,7 @@ internal fun CameraScreen(
         inlineCard(
             { CardCaptureFrame(requireNotNull(cardAspect)) },
             {
-                Button(onClick = { capture(fixture(kind).mapValues { CapturedPhoto(it.value) }) }) {
+                Button(onClick = { capture(fixtureCapture(fixture(kind), kind)) }) {
                     Text("Capture test frame")
                 }
             },
@@ -104,7 +104,7 @@ internal fun CameraScreen(
                 Text(stringResource(R.string.identified_camera_back))
             }
             Button(
-                onClick = { capture(fixture(kind).mapValues { CapturedPhoto(it.value) }) },
+                onClick = { capture(fixtureCapture(fixture(kind), kind)) },
                 modifier = Modifier.align(Alignment.Center),
             ) {
                 Text("Capture test frame")
@@ -426,4 +426,15 @@ private fun Context.activity(): Activity? =
         is Activity -> this
         is ContextWrapper -> baseContext.activity()
         else -> null
+    }
+
+/** Fixture frames as captured photos, card-checked when a test asks for it. */
+private fun fixtureCapture(frames: Map<String, ByteArray>, kind: CaptureKind): Map<String, CapturedPhoto> =
+    frames.mapValues { (_, bytes) ->
+        val cardFound = if (kind == CaptureKind.CARD && CaptureOverrides.checkCards) {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bitmap ->
+                try { stillShowsCard(bitmap) } finally { bitmap.recycle() }
+            }
+        } else null
+        CapturedPhoto(bytes, cardFound = cardFound)
     }

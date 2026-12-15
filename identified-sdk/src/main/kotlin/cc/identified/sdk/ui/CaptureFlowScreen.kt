@@ -93,8 +93,17 @@ internal fun CaptureScreen(m: FlowViewModel, s: FlowState, startAt: String?, sel
         setCamera(false)
         if (selfie && !SelfieRole.all.all { result[it]?.bytes?.isNotEmpty() == true }) {
             m.errorKey("selfie.too_few")
-        } else if (result["image"] != null || selfie) {
+        } else if (selfie) {
             frames = result
+        } else if (result["image"] != null) {
+            val image = result.getValue("image")
+            val details = s.session?.idDetails
+            val misses = draft.cardMisses[type] ?: 0
+            val check = CardRetakePolicy.check(
+                image.cardFound, misses, CardRetakePolicy.isExempt(details?.idType, details?.idCountry),
+            )
+            if (check != CardPhotoCheck.ACCEPTED) draft.cardMisses[type] = misses + 1
+            frames = result + ("image" to image.copy(cardCheck = check))
         }
     }
     if (selfie && camera) {
@@ -200,6 +209,7 @@ internal fun CaptureScreen(m: FlowViewModel, s: FlowState, startAt: String?, sel
                     inlineCard = !selfie,
                     originalDisplayAspect = captured["image"]?.originalDisplayAspect,
                     processing = s.busy,
+                    cardCheck = if (selfie) CardPhotoCheck.ACCEPTED else captured["image"]?.cardCheck ?: CardPhotoCheck.ACCEPTED,
                 )
                 // The web keeps "Tips for a good photo" under the ID confirm too.
                 if (!selfie && !filePhoto && !s.busy) CardCaptureTips(type, s.session?.idDetails?.idType)
@@ -283,6 +293,7 @@ internal fun CapturePreview(
     inlineCard: Boolean = false,
     originalDisplayAspect: Float? = null,
     processing: Boolean = false,
+    cardCheck: CardPhotoCheck = CardPhotoCheck.ACCEPTED,
 ) {
     val c = LocalCopy.current
     val bitmap =
@@ -343,7 +354,12 @@ internal fun CapturePreview(
             // The hosted review: 15px text with relaxed leading, then 52px pills
             // 16px below it (8px apart on the ID confirm, as on the web).
             Text(
-                if (selfie) c.text("selfie.review.text") else confirmBody ?: c.text("confirm.body"),
+                when {
+                    selfie -> c.text("selfie.review.text")
+                    cardCheck == CardPhotoCheck.RETAKE_REQUIRED -> c.text("card_check.retake")
+                    cardCheck == CardPhotoCheck.KEEP_FOR_REVIEW -> c.text("card_check.keep")
+                    else -> confirmBody ?: c.text("confirm.body")
+                },
                 style =
                     MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 15.sp,
@@ -357,16 +373,22 @@ internal fun CapturePreview(
                                 androidx.compose.ui.text.style.LineHeightStyle.Trim.None,
                             ),
                     ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp),
+                color = if (cardCheck == CardPhotoCheck.ACCEPTED) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp)
+                    .then(if (cardCheck == CardPhotoCheck.ACCEPTED) Modifier else Modifier.testTag("identified-card-check")),
             )
             Column(
                 Modifier.fillMaxWidth().padding(top = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(if (selfie) 10.dp else 8.dp),
             ) {
                 val height = if (selfie) 50.dp else 52.dp
-                Primary(useText, enabled, tag = "identified-use-photo", minHeight = height, action = onUse)
-                Secondary(retakeText, enabled, tag = "identified-retake", minHeight = height, action = onRetake)
+                if (cardCheck == CardPhotoCheck.RETAKE_REQUIRED) {
+                    Primary(c.text("card_check.retake_button"), enabled, tag = "identified-retake", minHeight = height, action = onRetake)
+                } else {
+                    Primary(useText, enabled, tag = "identified-use-photo", minHeight = height, action = onUse)
+                    Secondary(retakeText, enabled, tag = "identified-retake", minHeight = height, action = onRetake)
+                }
             }
         } else {
             Column(

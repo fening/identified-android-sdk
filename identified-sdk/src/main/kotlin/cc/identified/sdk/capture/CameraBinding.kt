@@ -310,8 +310,11 @@ internal class CameraBinding(
                                     val bytes = if (kind == CaptureKind.DOCUMENT)
                                         CameraPixels.documentStill(bitmap, view, expectedPage)
                                     else CameraPixels.still(bitmap, view, kind)
+                                    // Checked on the still, manual or automatic: a manual shutter can
+                                    // photograph anything, and the card may have moved since the last frame.
+                                    val cardFound = if (kind == CaptureKind.CARD) stillShowsCard(bitmap) else null
                                     main.execute {
-                                        if (alive.get()) captured(mapOf("image" to CapturedPhoto(bytes, method)))
+                                        if (alive.get()) captured(mapOf("image" to CapturedPhoto(bytes, method, cardFound = cardFound)))
                                     }
                                 } catch (_: Exception) {
                                     failedCapture()

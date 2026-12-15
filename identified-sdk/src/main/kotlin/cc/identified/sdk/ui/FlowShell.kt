@@ -7,7 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -155,15 +157,21 @@ internal fun FlowHeader(
         Spacer(Modifier.weight(1f))
         if (showsBrand) {
             val name = branding?.displayName?.trim().orEmpty()
-            if (name.isNotEmpty()) TenantBadge(name, branding?.primaryColor)
+            if (name.isNotEmpty()) TenantBadge(name, branding?.primaryColor, branding?.logoUrl)
             else if (LocalAppearance.current.showsLockup) BrandLockup()
         }
     }
 }
 
-/** The web `TenantBadge`: the name in 13sp, then a 24dp disc with its initial. */
+/**
+ * The web `TenantBadge`: the name in 13sp, then the business's uploaded logo on a 24dp rounded
+ * tile, or, with no logo or while it loads or fails, a 24dp disc with its initial.
+ */
 @Composable
-internal fun TenantBadge(name: String, primaryColor: String?) {
+internal fun TenantBadge(name: String, primaryColor: String?, logoUrl: String? = null) {
+    val logo by produceState(initialValue = logoUrl?.let(BusinessLogoLoader::cached), logoUrl) {
+        value = logoUrl?.let { BusinessLogoLoader.load(it) }
+    }
     val tint = primaryColor?.trim()?.takeIf { Regex("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$").matches(it) }
         ?.let { hex ->
             val full = if (hex.length == 4) "#" + hex.drop(1).map { "$it$it" }.joinToString("") else hex
@@ -180,16 +188,29 @@ internal fun TenantBadge(name: String, primaryColor: String?) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
-        Box(
-            Modifier.size(24.dp).background(tint, androidx.compose.foundation.shape.CircleShape).clearAndSetSemantics {},
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                name.take(1).uppercase(),
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+        val bitmap = logo
+        if (bitmap != null) {
+            val tile = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.size(24.dp).clip(tile).background(Color.White, tile)
+                    .border(1.dp, Color.Black.copy(alpha = 0.1f), tile)
+                    .testTag("identified-tenant-logo").clearAndSetSemantics {},
             )
+        } else {
+            Box(
+                Modifier.size(24.dp).background(tint, androidx.compose.foundation.shape.CircleShape).clearAndSetSemantics {},
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    name.take(1).uppercase(),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+            }
         }
     }
 }
