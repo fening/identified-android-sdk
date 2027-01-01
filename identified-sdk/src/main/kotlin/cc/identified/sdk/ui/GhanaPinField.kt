@@ -30,8 +30,9 @@ internal fun GhanaPinField(label: String, number: String, scanEnabled: Boolean, 
         onChange = {
             cameraOpen = false
             filled = false
-            onNumberChange(IDDetailsInput.formatGhanaCardPin(it))
+            onNumberChange(it)
         },
+        format = IDDetailsInput::formatGhanaCardPin,
         trailing = if (canScan) ({
             GhanaPinScanButton(enabled = scanEnabled) {
                 focus.clearFocus()

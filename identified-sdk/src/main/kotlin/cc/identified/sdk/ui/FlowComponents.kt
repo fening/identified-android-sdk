@@ -6,7 +6,13 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -212,7 +218,12 @@ internal fun Processing(keys: List<String>, detail: String?, onClose: () -> Unit
     }
 }
 
-/** FloatingLabelField.tsx: an outlined field whose label sits on the outline once filled. */
+/**
+ * FloatingLabelField.tsx: an outlined field whose label sits on the outline once filled.
+ *
+ * [format] rewrites what was typed (a Ghana Card PIN gains "GHA-" and its dash). The cursor then
+ * stays behind the character just typed, or the next key would land in the middle of the number.
+ */
 @Composable
 internal fun Field(
     label: String,
@@ -221,6 +232,7 @@ internal fun Field(
     onChange: (String) -> Unit,
     type: KeyboardType = KeyboardType.Text,
     enabled: Boolean = true,
+    format: ((String) -> String)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val interactions = remember {
@@ -230,42 +242,61 @@ internal fun Field(
     val floating = focused || value.isNotEmpty()
     val ground = webSurface()
     Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        androidx.compose.foundation.text.BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            enabled = enabled,
-            singleLine = true,
-            interactionSource = interactions,
-            textStyle =
-                MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-            cursorBrush =
-                androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
-            modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .testTag(tag)
-                    .background(ground, MaterialTheme.shapes.large)
-                    .border(
-                        if (focused) 2.dp else 1.dp,
-                        if (focused) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outline,
-                        MaterialTheme.shapes.large,
-                    )
-                    .semantics { contentDescription = label },
-            decorationBox = { inner ->
-                Box(
-                    Modifier.padding(start = 14.dp, end = if (trailing == null) 14.dp else 54.dp)
-                        .padding(top = 16.dp, bottom = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    inner()
-                }
-            },
-        )
+        val textStyle =
+            MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        val cursorBrush =
+            androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary)
+        val keyboard = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false)
+        val outline =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 54.dp)
+                .testTag(tag)
+                .background(ground, MaterialTheme.shapes.large)
+                .border(
+                    if (focused) 2.dp else 1.dp,
+                    if (focused) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline,
+                    MaterialTheme.shapes.large,
+                )
+                .semantics { contentDescription = label }
+        val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+            Box(
+                Modifier.padding(start = 14.dp, end = if (trailing == null) 14.dp else 54.dp)
+                    .padding(top = 16.dp, bottom = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                inner()
+            }
+        }
+        if (format == null)
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                enabled = enabled,
+                singleLine = true,
+                interactionSource = interactions,
+                textStyle = textStyle,
+                cursorBrush = cursorBrush,
+                keyboardOptions = keyboard,
+                modifier = outline,
+                decorationBox = decoration,
+            )
+        else
+            BasicTextField(
+                state = formattedText(value, onChange),
+                enabled = enabled,
+                inputTransformation = remember(format) { FormatAsTyped(format) },
+                lineLimits = TextFieldLineLimits.SingleLine,
+                interactionSource = interactions,
+                textStyle = textStyle,
+                cursorBrush = cursorBrush,
+                keyboardOptions = keyboard,
+                modifier = outline,
+                decorator = { decoration(it) },
+            )
         Text(
             label,
             style =
@@ -290,6 +321,36 @@ internal fun Field(
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 3.dp)) { trailing() }
         }
     }
+}
+
+/** Rewrites each edit before the field shows it, so the next key always meets the formatted text. */
+private class FormatAsTyped(private val format: (String) -> String) : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val typed = asCharSequence().toString()
+        val text = format(typed)
+        if (text == typed) return
+        val cursor = IDDetailsInput.cursorAfterFormat(typed, selection.end, text)
+        replace(0, length, text)
+        placeCursorBeforeCharAt(cursor)
+    }
+}
+
+/** The text of a formatting field, kept equal to [value]: edits go to [onChange], a new [value] comes in. */
+@Composable
+private fun formattedText(value: String, onChange: (String) -> Unit): TextFieldState {
+    val state = remember { TextFieldState(value) }
+    val settled = remember { arrayOf(value) }
+    val text = state.text.toString()
+    SideEffect {
+        if (text != settled[0]) {
+            settled[0] = text
+            onChange(text)
+        } else if (value != text) {
+            settled[0] = value
+            state.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    return state
 }
 
 @Composable
