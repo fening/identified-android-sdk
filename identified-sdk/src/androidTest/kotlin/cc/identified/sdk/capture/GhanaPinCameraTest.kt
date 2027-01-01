@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,11 +20,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import cc.identified.sdk.ui.GhanaPinField
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,5 +62,64 @@ class GhanaPinCameraTest {
         compose.onNodeWithTag("identified-id-number")
             .performTextInput("gha1234567890")
         compose.onNodeWithTag("identified-id-number").assertTextEquals("GHA-123456789-0")
+    }
+
+    /** A keyboard sends one key at a time, and the field adds "GHA-" and the dash in between. */
+    @Test fun typingOneDigitAtATimeKeepsTheCursorAtTheEnd() {
+        compose.setContent {
+            var number by remember { mutableStateOf("") }
+            GhanaPinField("Ghana Card PIN", number, scanEnabled = true) { number = it }
+        }
+        val field = compose.onNodeWithTag("identified-id-number")
+        "7000000015".forEach { field.performTextInput(it.toString()) }
+        field.assertTextEquals("GHA-700000001-5")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun correctingADigitInTheMiddleKeepsTheCursorThere() {
+        compose.setContent {
+            var number by remember { mutableStateOf("GHA-700000001-5") }
+            GhanaPinField("Ghana Card PIN", number, scanEnabled = true) { number = it }
+        }
+        val field = compose.onNodeWithTag("identified-id-number")
+        field.performTextInputSelection(TextRange(5, 6))
+        field.performTextInput("2")
+        field.performTextInputSelection(TextRange(6, 8))
+        field.performTextInput("3")
+        field.performTextInput("4")
+        field.assertTextEquals("GHA-723400001-5")
+    }
+
+    /** Fast keys can arrive before the field is drawn again; none of them may be dropped. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keysBetweenTwoFramesAllCount() {
+        compose.setContent {
+            var number by remember { mutableStateOf("GHA-70") }
+            GhanaPinField("Ghana Card PIN", number, scanEnabled = true) { number = it }
+        }
+        val field = compose.onNodeWithTag("identified-id-number")
+        field.performClick()
+        field.performTextInputSelection(TextRange(6))
+        field.performKeyInput {
+            for (key in listOf(Key.Backspace, Key.Zero)) {
+                keyDown(key)
+                keyUp(key)
+            }
+        }
+        field.assertTextEquals("GHA-70")
+    }
+
+    /** The scanner, or a new issuing country, sets the number from outside the field. */
+    @Test fun aNumberSetFromOutsideShowsAndCanBeEdited() {
+        var number by mutableStateOf("GHA-7")
+        compose.setContent { GhanaPinField("Ghana Card PIN", number, scanEnabled = true) { number = it } }
+        val field = compose.onNodeWithTag("identified-id-number")
+        field.performTextInput("1")
+        compose.runOnIdle { number = "GHA-70000000" }
+        field.assertTextEquals("GHA-70000000")
+        field.performTextInput("15")
+        field.assertTextEquals("GHA-700000001-5")
+        compose.runOnIdle { assertEquals("GHA-700000001-5", number); number = "" }
+        field.assertTextEquals("")
     }
 }

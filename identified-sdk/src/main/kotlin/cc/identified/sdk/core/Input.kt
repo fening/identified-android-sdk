@@ -87,6 +87,17 @@ internal object IDDetailsInput {
                 .filter { it.isNotEmpty() }
                 .joinToString(" ") { it.replaceFirstChar { c -> c.uppercaseChar() } }
 
+    /** Where the cursor goes once [typed] became [formatted]: before the same letters and digits. */
+    fun cursorAfterFormat(typed: String, cursor: Int, formatted: String): Int {
+        var behind = typed.drop(cursor).count { it.isLetterOrDigit() }
+        var position = formatted.length
+        while (behind > 0 && position > 0) {
+            position--
+            if (formatted[position].isLetterOrDigit()) behind--
+        }
+        return position
+    }
+
     private val ghanaPinSeparators = Regex("[\\s\\p{Z}\\p{Pd}−]")
     private val partialGhanaPinNumber = Regex("(?:[0-9]{1,9}|[0-9]{9}[A-Z0-9])")
 

@@ -127,6 +127,9 @@ class CoreTests {
         assertNull(StatusRules.verifiedRegistry(ghanaCard, listOf(passed.copy(status = "failed"))))
         assertNull(StatusRules.verifiedRegistry(ghanaCard, listOf(passed.copy(provider = "local"))))
         assertNull(StatusRules.verifiedRegistry(ghanaCard.copy(idCountry = "NG"), listOf(passed)))
+        assertNull("no check ran", StatusRules.verifiedRegistry(ghanaCard, emptyList()))
+        // A pass reused from an earlier NIA check is our own face check, not a new NIA one.
+        assertNull(StatusRules.verifiedRegistry(ghanaCard, listOf(passed.copy(provider = "identified-face-check"))))
     }
 
     @Test

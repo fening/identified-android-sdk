@@ -23,6 +23,16 @@ class IdCountriesTest {
     }
 
     @Test
+    fun formattingKeepsTheCursorBehindTheTypedCharacter() {
+        assertEquals(5, IDDetailsInput.cursorAfterFormat("7", 1, "GHA-7"))
+        assertEquals(15, IDDetailsInput.cursorAfterFormat("GHA-7000000015", 14, "GHA-700000001-5"))
+        // A digit added or removed in the middle leaves the cursor there.
+        assertEquals(6, IDDetailsInput.cursorAfterFormat("GHA-7200000015", 6, "GHA-720000001-5"))
+        assertEquals(5, IDDetailsInput.cursorAfterFormat("GHA-70000001-5", 5, "GHA-700000015"))
+        assertEquals(0, IDDetailsInput.cursorAfterFormat("", 0, ""))
+    }
+
+    @Test
     fun listsEveryAfricanCountryOnceWithGhanaAsTheDefault() {
         assertEquals(54, IdCountries.all.size)
         assertEquals(IdCountries.all.size, IdCountries.all.map { it.code }.toSet().size)

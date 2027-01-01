@@ -3,6 +3,13 @@
 Versions follow the git tags of this repository and the Maven Central version of
 `cc.identified:identified-sdk`. Each version is published once and never changed.
 
+## 0.3.3 (2027-01-01)
+
+### Fixed
+- **Typing a Ghana Card PIN without "GHA-".** After the first digit the field added "GHA-" but
+  left the cursor before it, so the rest of the number landed in the wrong place and the PIN was
+  refused. The cursor now stays behind the digit just typed.
+
 ## 0.3.2 (2026-12-14)
 
 ### Added
